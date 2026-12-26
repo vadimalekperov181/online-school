@@ -1,23 +1,23 @@
-import"./school-design-CVS1plL0.js";import{o as I,a as C}from"./assistant-chat-BTf2XHLJ.js";import{q as A,l as B,a as k,t as j,u as g,e as s,s as E,i,b as m,w as S,p as P,v as R,m as f,h as U}from"./public-catalog-CfQI-yGV.js";const d=document.querySelector("#app"),N=document.querySelector("#dialog"),F=document.querySelector("#helper");let n=A(),q=!1,x="";const p=(e="Бесплатный пробный урок",a="button-lime")=>`<button class="button ${a}" data-trial>${e} ${i("arrow-right")}</button>`,Y=e=>n.backend?new URL("/"+e,n.backend).href:m(e);function u(e={}){const a=new URLSearchParams(location.search);for(const[l,r]of Object.entries(e))r!==void 0&&a.set(l,r);const o=a.toString();return m("app.html")+(o?"?"+o:"")}function y(e,a="outline"){return n.botName?`<a class="button ${a}" href="https://t.me/${s(n.botName)}?start=website">${i("send")} ${e}</a>`:""}function D(){return`<a class="skip" href="#main-content">К содержанию</a><header class="site-header wrap">
+import"./school-design-CVS1plL0.js";import{o as C,a as A}from"./assistant-chat-H3kOt5Ki.js";import{q as I,l as B,a as k,t as j,u as g,e as s,s as E,i,b as m,y as U,w as S,p as N,v as F,m as f,h as P}from"./public-catalog-CS1Y6AwB.js";const d=document.querySelector("#app"),R=document.querySelector("#dialog"),Y=document.querySelector("#helper");let n=I(),q=!1,x="";const p=(a="Бесплатный пробный урок",e="button-lime")=>`<button class="button ${e}" data-trial>${a} ${i("arrow-right")}</button>`,D=a=>n.backend?new URL("/"+a,n.backend).href:m(a);function u(a={}){const e=new URLSearchParams(location.search);for(const[l,r]of Object.entries(a))r!==void 0&&e.set(l,r);const o=e.toString();return m("app.html")+(o?"?"+o:"")}function y(a,e="outline"){return n.botName?`<a class="button ${e}" href="https://t.me/${s(n.botName)}?start=website">${i("send")} ${a}</a>`:""}function z(){return`<a class="skip" href="#main-content">К содержанию</a><header class="site-header wrap">
     ${S(n.brand)}
     <nav aria-label="Основное меню"><a href="#programs">Программы</a><a href="#results">Результаты</a><a href="#teachers">Преподаватели</a><a href="#plans">Тарифы</a></nav>
     <a class="button header-button" href="${s(u())}">${i("layout-dashboard")} Приложение</a>
-  </header>`}function z(e,a){return`<article class="program card-tone-${a%3}" data-grades="${s(e.grades.join(" "))}">
-    <div class="program-top"><span class="level">${s(e.level)}</span><span class="program-icon">${i(e.icon)}</span></div>
-    <h3>${s(e.title)}</h3><p>${s(e.description)}</p>
-    <div class="subject-list">${e.subjects.map((o,l)=>`<button data-program="${s(e.id)}" data-subject="${l}">${s(o)}</button>`).join("")}</div>
-    <button class="button text-button" data-program="${s(e.id)}">На пробный ${i("arrow-right")}</button>
-  </article>`}function H(e,a){const o=R(e,j(n.promotions));return`<article class="plan plan-tone-${a}">
-    <h3>${s(e.name)}</h3><p>${s(e.description)}</p><p class="price"><strong>${f.format(o)} ₽</strong> <span>/ месяц</span>${o<e.price?` <del>${f.format(e.price)} ₽</del>`:""}</p>
-    <ul>${U.map((l,r)=>`<li class="${e.features[r]?"":"excluded"}">${i(e.features[r]?"check":"x")}<span>${s(l)}</span><span class="sr-only">${e.features[r]?" включено":" отсутствует"}</span></li>`).join("")}</ul>
-    <button class="button outline" data-plan="${s(e.id)}">Попробовать ${i("arrow-right")}</button>
-  </article>`}function T(){const{brand:e,programs:a,plans:o,teachers:l=[]}=n,r=j(n.promotions),c=k(e),b=E[c.key];x=c.key,document.title=e.name+" — ОГЭ, ЕГЭ и школьные предметы";const L=e.headline===g.headline?"Сложное станет <span>понятным.</span>":s(e.headline),v=[8,9,10,11].filter(t=>a.some($=>$.grades.includes(t)));d.innerHTML=`<div class="school-top">${D()}
+  </header>`}function H(a,e){return`<article class="program card-tone-${e%3}" data-grades="${s(a.grades.join(" "))}">
+    <div class="program-top"><span class="level">${s(a.level)}</span><span class="program-icon">${i(a.icon)}</span></div>
+    <h3>${s(a.title)}</h3><p>${s(a.description)}</p>
+    <div class="subject-list">${a.subjects.map((o,l)=>`<button data-program="${s(a.id)}" data-subject="${l}">${s(o)}</button>`).join("")}</div>
+    <button class="button text-button" data-program="${s(a.id)}">На пробный ${i("arrow-right")}</button>
+  </article>`}function M(a,e){const o=F(a,j(n.promotions));return`<article class="plan plan-tone-${e}">
+    <h3>${s(a.name)}</h3><p>${s(a.description)}</p><p class="price"><strong>${f.format(o)} ₽</strong> <span>/ месяц</span>${o<a.price?` <del>${f.format(a.price)} ₽</del>`:""}</p>
+    <ul>${P.map((l,r)=>`<li class="${a.features[r]?"":"excluded"}">${i(a.features[r]?"check":"x")}<span>${s(l)}</span><span class="sr-only">${a.features[r]?" включено":" отсутствует"}</span></li>`).join("")}</ul>
+    <button class="button outline" data-plan="${s(a.id)}">Попробовать ${i("arrow-right")}</button>
+  </article>`}function T(){const{brand:a,programs:e,plans:o,teachers:l=[]}=n,r=j(n.promotions),c=k(a),b=E[c.key];x=c.key,document.title=a.name+" — ОГЭ, ЕГЭ и школьные предметы";const L=a.headline===g.headline?"Сложное станет <span>понятным.</span>":s(a.headline),v=[8,9,10,11].filter(t=>e.some($=>$.grades.includes(t)));d.innerHTML=`<div class="school-top">${z()}
     <main id="main-content" tabindex="-1">
       <section class="hero wrap" aria-labelledby="hero-title">
         <div class="hero-content">
           <p class="school-level">${i("target")} ОГЭ, ЕГЭ и школьные предметы</p>
           <h1 id="hero-title">${L}</h1>
-          <p class="hero-copy">${s(e.tagline.includes("которая стопорит")?g.tagline:e.tagline)}</p>
+          <p class="hero-copy">${s(a.tagline.includes("которая стопорит")?g.tagline:a.tagline)}</p>
           <div class="hero-actions">${p()}${y("Бот в Telegram","hero-secondary")}</div>
         </div>
         <div class="hero-art">
@@ -25,7 +25,7 @@ import"./school-design-CVS1plL0.js";import{o as I,a as C}from"./assistant-chat-B
           <span class="hero-mark hero-mark-top" aria-hidden="true">${c.emoji}</span>
           <span class="hero-mark hero-mark-bottom" aria-hidden="true">✷</span>
           <img class="mascots" src="${m("tiger-hero.webp")}" alt="Тигр Штрих и геккон летят на большом карандаше" width="900" height="900" fetchpriority="high">
-          <button type="button" class="mascot-label" data-helper>Спросить Штриха</button>
+          <button type="button" class="mascot-label" data-helper>Задать вопрос</button>
         </div>
       </section>
       ${v.length?`<div class="grade-dock wrap"><h2>Выберите класс</h2><nav aria-label="Выбрать класс">${v.map(t=>`<a href="${s(u({grade:t}))}">${t} класс ${i("arrow-up-right")}</a>`).join("")}</nav></div>`:""}
@@ -36,8 +36,8 @@ import"./school-design-CVS1plL0.js";import{o as I,a as C}from"./assistant-chat-B
     </section>
     <section class="section wrap" id="programs" aria-labelledby="program-title">
       <div class="section-head"><div><h2 id="program-title">Программы по классам</h2><p>Выберите класс и предмет. На пробном начнём с одной сложной темы.</p></div></div>
-      ${a.length?`<div class="program-filters" role="group" aria-label="Фильтр программ">${[["","Все классы"],...v.map(t=>[t,t+" класс"])].map(([t,$])=>`<button type="button" class="button outline" data-grade-filter="${t}" aria-pressed="${t===""}">${$}</button>`).join("")}</div>
-      <p class="sr-only" data-filter-result role="status"></p><div class="program-grid">${a.map(z).join("")}</div>`:"<p>Школа обновляет список программ.</p>"}
+      ${e.length?`<div class="program-filters" role="group" aria-label="Фильтр программ">${[["","Все классы"],...v.map(t=>[t,t+" класс"])].map(([t,$])=>`<button type="button" class="button outline" data-grade-filter="${t}" aria-pressed="${t===""}">${$}</button>`).join("")}</div>
+      <p class="sr-only" data-filter-result role="status"></p><div class="program-grid">${e.map(H).join("")}</div>`:"<p>Школа обновляет список программ.</p>"}
     </section>
     <section class="section wrap" id="trial" aria-labelledby="trial-title">
       <div class="trial-scene">
@@ -60,12 +60,12 @@ import"./school-design-CVS1plL0.js";import{o as I,a as C}from"./assistant-chat-B
     <section class="section wrap" id="teachers" aria-labelledby="teachers-title">
       <div class="section-head"><div><h2 id="teachers-title">Кто будет вести занятия</h2><p>На пробном можно познакомиться с преподавателем, спросить о его опыте и понять, подходит ли ученику темп.</p></div></div>
       <div class="teacher-grid">
-        ${l.map(t=>`<article class="teacher-card"><span aria-hidden="true">${i("graduation-cap")}</span><div><h3>${s(t.name)}</h3><p>${s(t.subjects)}${t.experienceYears==null?"":` · Опыт ${t.experienceYears} ${M(t.experienceYears)}`}</p>${t.bio?`<p>${s(t.bio)}</p>`:""}</div></article>`).join("")||`<article class="teacher-card"><span aria-hidden="true">${i("calendar-days")}</span><div><h3>Имя преподавателя видно при записи</h3><p>Если удобного времени нет, школа предложит другой вариант.</p></div>${p("Посмотреть запись","button-ink")}</article>`}
+        ${l.map(t=>`<article class="teacher-card"><span aria-hidden="true">${i("graduation-cap")}</span><div><h3>${s(t.name)}</h3><p>${s(t.subjects)}${t.experienceYears==null?"":` · Опыт ${t.experienceYears} ${U(t.experienceYears)}`}</p>${t.bio?`<p>${s(t.bio)}</p>`:""}</div></article>`).join("")||`<article class="teacher-card"><span aria-hidden="true">${i("calendar-days")}</span><div><h3>Имя преподавателя видно при записи</h3><p>Если удобного времени нет, школа предложит другой вариант.</p></div>${p("Посмотреть запись","button-ink")}</article>`}
       </div>
     </section>
     <section class="section wrap" id="plans" aria-labelledby="plans-title">
       <div class="section-head"><div><h2 id="plans-title">Тарифы и форматы занятий</h2><p>Сравните, сколько поддержки получает ученик в каждом формате.</p></div></div>
-      <div class="plan-grid">${o.map(H).join("")}</div>
+      <div class="plan-grid">${o.map(M).join("")}</div>
     </section>
     <section class="section wrap" id="learning" aria-labelledby="learning-title">
       <div class="learning-band">
@@ -75,7 +75,7 @@ import"./school-design-CVS1plL0.js";import{o as I,a as C}from"./assistant-chat-B
     </section>
     <section class="section wrap" aria-labelledby="help-title"><div class="help-band">
       <img src="${m("tiger-mark.webp")}" alt="" width="90" height="90" loading="lazy">
-      <div><h2 id="help-title">Остались вопросы?</h2><p>${s(e.mascot)} подскажет про ОГЭ, ЕГЭ, цены и пробный урок.</p></div>
+      <div><h2 id="help-title">Остались вопросы?</h2><p>${s(a.mascot)} подскажет про ОГЭ, ЕГЭ, цены и пробный урок.</p></div>
       <div class="help-actions"><button class="button button-lime" data-helper>${i("message-circle")} Спросить помощника</button>${y("Открыть Telegram")}</div>
     </div></section>
     <section class="section wrap faq" id="questions" aria-labelledby="questions-title">
@@ -89,7 +89,7 @@ import"./school-design-CVS1plL0.js";import{o as I,a as C}from"./assistant-chat-B
       <details><summary>Если свободных окон нет? ${i("chevron-down")}</summary><p>Можно оставить заявку на подбор. Администратор свяжется с вами и предложит время.</p></details></div>
     </section>
   </div></main></div>
-  <footer class="school-footer"><div class="wrap footer">${S(e)}<span>8–11 классы</span><div>
+  <footer class="school-footer"><div class="wrap footer">${S(a)}<span>8–11 классы</span><div>
     <a href="${s(u())}">Приложение</a>
-    <a href="${s(Y("privacy.html"))}">Как используются контакты</a>
-    ${n.botName?`<a href="https://t.me/${s(n.botName)}?start=website">Telegram ${i("arrow-up-right")}</a>`:""}</div></div></footer>`,P()}const M=e=>new Intl.PluralRules("ru").select(e)==="one"?"год":new Intl.PluralRules("ru").select(e)==="few"?"года":"лет";function h(e={}){C(N,n,{...e,live:!!((q||n.backend)&&n.accepting)})}async function w(){const e=location.hash.slice(1);d.querySelector(".hero")||T(),e&&e!=="home"&&document.getElementById(e)?.scrollIntoView(),e==="main-content"&&document.getElementById(e)?.focus({preventScroll:!0}),e==="home"&&window.scrollTo(0,0)}d.addEventListener("click",e=>{const a=e.target.closest("button");if(a){if("helper"in a.dataset&&I(F,n,{onTrial:h}),"gradeFilter"in a.dataset){const o=a.dataset.gradeFilter;for(const r of d.querySelectorAll("[data-grade-filter]"))r.setAttribute("aria-pressed",String(r===a));let l=0;for(const r of d.querySelectorAll("[data-grades]"))r.hidden=!!o&&!r.dataset.grades.split(" ").includes(o),r.hidden||l++;d.querySelector("[data-filter-result]").textContent="Программ по фильтру: "+l}if("practice"in a.dataset){const o=a.dataset.practice==="4",l=a.closest(".practice");for(const c of l.querySelectorAll("[data-practice]"))c.setAttribute("aria-pressed",String(c===a));const r=l.querySelector(".practice-result");r.textContent=o?"Верно. 18 − 2 = 16, а 16 ÷ 4 = 4.":"Сначала вычти 2 из обеих частей, затем раздели на 4."}"trial"in a.dataset&&h(),"plan"in a.dataset&&h({plan:a.dataset.plan}),"program"in a.dataset&&h({program:a.dataset.program,subject:a.dataset.subject})}});async function O(){({live:q,catalog:n}=await B()),window.addEventListener("hashchange",w),await w();const e=()=>{k(n.brand).key!==x&&d.querySelector(".hero")&&T()};window.setInterval(e,6e4),document.addEventListener("visibilitychange",e)}O();
+    <a href="${s(D("privacy.html"))}">Как используются контакты</a>
+    ${n.botName?`<a href="https://t.me/${s(n.botName)}?start=website">Telegram ${i("arrow-up-right")}</a>`:""}</div></div></footer>`,N()}function h(a={}){A(R,n,{...a,live:!!((q||n.backend)&&n.accepting)})}async function w(){const a=location.hash.slice(1);d.querySelector(".hero")||T(),a&&a!=="home"&&document.getElementById(a)?.scrollIntoView(),a==="main-content"&&document.getElementById(a)?.focus({preventScroll:!0}),a==="home"&&window.scrollTo(0,0)}d.addEventListener("click",a=>{const e=a.target.closest("button");if(e){if("helper"in e.dataset&&C(Y,n,{onTrial:h}),"gradeFilter"in e.dataset){const o=e.dataset.gradeFilter;for(const r of d.querySelectorAll("[data-grade-filter]"))r.setAttribute("aria-pressed",String(r===e));let l=0;for(const r of d.querySelectorAll("[data-grades]"))r.hidden=!!o&&!r.dataset.grades.split(" ").includes(o),r.hidden||l++;d.querySelector("[data-filter-result]").textContent="Программ по фильтру: "+l}if("practice"in e.dataset){const o=e.dataset.practice==="4",l=e.closest(".practice");for(const c of l.querySelectorAll("[data-practice]"))c.setAttribute("aria-pressed",String(c===e));const r=l.querySelector(".practice-result");r.textContent=o?"Верно. 18 − 2 = 16, а 16 ÷ 4 = 4.":"Сначала вычти 2 из обеих частей, затем раздели на 4."}"trial"in e.dataset&&h(),"plan"in e.dataset&&h({plan:e.dataset.plan}),"program"in e.dataset&&h({program:e.dataset.program,subject:e.dataset.subject})}});async function O(){({live:q,catalog:n}=await B()),window.addEventListener("hashchange",w),await w();const a=()=>{k(n.brand).key!==x&&d.querySelector(".hero")&&T()};window.setInterval(a,6e4),document.addEventListener("visibilitychange",a)}O();
