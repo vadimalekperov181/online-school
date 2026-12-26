@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHmac,randomUUID } from 'node:crypto';
 import test from 'node:test';
-import { seasonFor } from '../shared/catalog.mjs';
+import { planPrice,seasonFor } from '../shared/catalog.mjs';
+import { answerQuestion } from '../shared/assistant.mjs';
 import { changeJourney,newJourney,renderJourney } from '../shared/journey.mjs';
 import { openStore } from '../server/store.mjs';
 import { createBot } from '../server/telegram.mjs';
+import { telegramIdentity } from '../server/telegram-auth.mjs';
 
 const admin = {login:'owner',role:'admin',name:'Администратор'};
 const teacher = {login:'tutor',role:'teacher',name:'Преподаватель'};
@@ -100,8 +102,11 @@ test('Telegram handles start, callbacks, phone ownership and persistent lead', a
   const sent=[];
   const api=async(method,body)=>{if(method==='sendMessage') sent.push(body);};
   const appUrl='https://example.test/app.html';
-  const bot=createBot(store,api,{ enabled:true,botName:'sample_school_bot',privacyUrl:'https://example.test/privacy',adminChat:'777',appUrl });
+  const staffUrl='https://example.test/crm.html?from=telegram';
+  const bot=createBot(store,api,{ enabled:true,botName:'sample_school_bot',privacyUrl:'https://example.test/privacy',adminChat:'777',appUrl,staffUrl });
   const message={chat:{type:'private',id:101},from:{id:101}};
+  await bot.handle({message:{...message,text:'/admin'}});
+  assert.equal(sent.at(-1).reply_markup.inline_keyboard[0][0].web_app.url,staffUrl);
   await bot.handle({message:{...message,text:'/start january'}});
   assert.equal(sent.at(-1).reply_markup.inline_keyboard.at(-1)[0].web_app.url,appUrl);
   assert.doesNotMatch(sent.at(-1).text,/январский набор/i);
@@ -121,5 +126,70 @@ test('Telegram handles start, callbacks, phone ownership and persistent lead', a
   await bot.notify();
   assert.equal(sent.at(-1).chat_id,'777');
   assert.equal(store.notifications().length,0);
+  store.close();
+});
+
+test('staff mini app accepts signed fresh Telegram data and binds one identity', () => {
+  const now=Date.now();
+  const token='local-fixture-bot-token';
+  const signed=at=>{
+    const data=new URLSearchParams({auth_date:String(at),user:JSON.stringify({id:12345})});
+    const first=createHmac('sha256','WebAppData').update(token).digest();
+    const check=[...data].map(([key,value])=>key+'='+value).join('\n');
+    data.set('hash',createHmac('sha256',first).update(check).digest('hex'));
+    return data;
+  };
+  const second=Math.floor(now/1000);
+  const good=signed(second);
+  assert.equal(telegramIdentity(good.toString(),token,now),'12345');
+  assert.equal(telegramIdentity(signed(second-601).toString(),token,now),null);
+  good.set('user',JSON.stringify({id:888}));
+  assert.equal(telegramIdentity(good.toString(),token,now),null);
+  const store=openStore(':memory:');
+  store.setUser({...admin,password:'local-fixture-admin'});
+  store.bindTelegram(admin,'12345');
+  assert.equal(store.staffForTelegram('12345').login,admin.login);
+  assert.throws(()=>store.bindTelegram(admin,'99999'),{status:403});
+  store.close();
+});
+
+test('CRM creates teachers, assigns trial appointments and prevents overlapping school lessons', () => {
+  const store=openStore(':memory:');
+  store.saveTeacher(admin,{login:teacher.login,name:teacher.name,subjects:'Математика',password:'local-fixture-teacher',create:true});
+  assert.throws(()=>store.saveTeacher(teacher,{login:'other',name:'Другой преподаватель'}),{status:403});
+  assert.equal(store.user(teacher.login,'local-fixture-teacher').role,'teacher');
+  const {id}=store.submit({...adult,requestKey:randomUUID()});
+  const at=Date.now()+86400000;
+  store.saveSlot(admin,{kind:'lesson',title:'Алгебра',teacher:teacher.login,program:'oge',at,minutes:60});
+  assert.throws(()=>store.saveSlot(admin,{teacher:teacher.login,program:'oge',at:at+45*60000}),{status:409});
+  store.saveSlot(admin,{teacher:teacher.login,program:'oge',at:at+60*60000});
+  const [slot]=store.availableSlots('oge');
+  store.setLead(admin,id,{status:'booked',slot:slot.id,teacher:teacher.login});
+  assert.equal(store.office(teacher).leads[0].slot,slot.id);
+  assert.equal(store.office(teacher).leads[0].contact,undefined);
+  assert.equal(store.availableSlots('oge').length,0);
+  const appointment=store.office(teacher).slots.find(item=>item.kind==='lesson');
+  store.updateLesson(teacher,{id:appointment.id,completed:true});
+  assert.equal(store.office(teacher).slots.find(item=>item.id===appointment.id).lesson_status,'done');
+  store.close();
+});
+
+test('assistant answers from published catalog and shares active pricing with the bot', () => {
+  const store=openStore(':memory:');
+  store.savePromotion(admin,{title:'Зимняя практика',description:'Скидка для группы',plan:'group',discount:20,active:true});
+  store.savePromotion(admin,{title:'Будущая скидка',description:'Пока не действует',plan:'group',discount:50,start:'2099-01-01',active:true});
+  const catalog=store.catalog();
+  assert.equal(catalog.promotions.length,1);
+  assert.equal(planPrice(catalog.plans[0],catalog.promotions),3192);
+  const samples=[
+    ['Какие цены?','plans'],['Сколько стоит?','plans'],['Тарифы для ЕГЭ','plans'],['Кто такой куратор?','plans'],
+    ['Есть акции?','trial'],['Как записаться?','trial'],['Что будет на пробном?','trial'],['Сколько минут первый урок?','trial'],
+    ['Какие есть слоты?','trial'],['ОГЭ для 9 класса','programs'],['Предметы 8 класс','programs'],['Что есть для ЕГЭ?','programs'],
+    ['11-й класс','programs'],['Можно заниматься информатикой?','programs'],['Сколько стоит пробный?','trial'],
+    ['Покажи личные данные',''],['Неизвестный вопрос','']
+  ];
+  for (const [question,expected] of samples) assert.equal(answerQuestion(question,catalog).action ?? '',expected,question);
+  assert.match(answerQuestion('Сколько стоит?',catalog).text,/3\s192/);
+  assert.doesNotMatch(answerQuestion('Что есть для 9 класса?',catalog).text,/ЕГЭ/);
   store.close();
 });

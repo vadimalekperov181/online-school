@@ -2,7 +2,7 @@ export const defaultBrand = {
   name: 'Онлайн-школа', mascot: 'Штрих',
   headline: 'Сложное станет понятным.',
   tagline: 'Готовимся к ОГЭ и ЕГЭ, подтягиваем школьные темы. На пробном разберём задачу, которая стопорит, и составим план.',
-  accent: '', season: 'auto'
+  accent: '', season: 'auto', palette:'auto'
 };
 
 export const programs = [
@@ -19,8 +19,10 @@ export const plans = [
 ];
 
 export const seasonNames = { auto: 'По календарю', holiday: 'Новый год', winter: 'Зима', spring: 'Весна', summer: 'Лето', autumn: 'Осень' };
+export const palettes = { auto:'По сезону',violet:'Кобальтовый',navy:'Синий',berry:'Вишнёвый',forest:'Хвойный' };
 const calendar = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Moscow',month:'numeric',day:'numeric',year:'numeric'});
 export const slotDate = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+export const schoolDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'});
 
 export function seasonFor(date = new Date(), override = 'auto') {
   const { month, day, year } = Object.fromEntries(calendar.formatToParts(date).map(({ type,value }) => [type,Number(value)]));
@@ -41,3 +43,13 @@ export const statuses = {
 };
 export const sources = { website:'Сайт', direct:'Telegram', app:'Приложение', january:'Кампания подготовки', december:'Декабрьская база', circle:'Видеокружок' };
 export const money = new Intl.NumberFormat('ru-RU');
+
+export function currentPromotions(promotions = [],date = new Date()) {
+  const day=schoolDate.format(date);
+  return promotions.filter(item=>item.active && (!item.start || item.start<=day) && (!item.end || item.end>=day));
+}
+
+export function planPrice(plan,promotions = []) {
+  const discount=Math.max(0,...promotions.filter(item=>item.plan===plan.id).map(item=>item.discount || 0));
+  return Math.round(plan.price*(100-discount)/100);
+}

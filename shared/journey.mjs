@@ -1,4 +1,4 @@
-import { features, money, slotDate, sources } from './catalog.mjs';
+import { features,money,planPrice,slotDate,sources } from './catalog.mjs';
 
 const button = (label, action) => ({label,action});
 const menu = button('← В начало','home');
@@ -70,7 +70,7 @@ export function changeJourney(state, action, resources) {
   return state;
 }
 
-export function renderJourney(state, {catalog,slots = [],botName,privacyUrl,demo = false}) {
+export function renderJourney(state, {catalog,slots = [],botName,privacyUrl,accepting = true}) {
   const { brand } = catalog;
   const program = catalog.programs.find(item => item.id === state.program);
   const reply = (text, buttons = [], extra = {}) => ({text,buttons:[...buttons,menu],...extra});
@@ -84,7 +84,7 @@ export function renderJourney(state, {catalog,slots = [],botName,privacyUrl,demo
     case 'programs':
       return reply(catalog.programs.map(item => `${item.level} · ${item.title}\n${item.description}`).join('\n\n') || 'Список программ обновляется.',[button('Выбрать пробный урок','trial')]);
     case 'plans':
-      return reply(catalog.plans.map(item => `${item.name} · ${money.format(item.price)} ₽/мес\n${features.filter((_,index) => item.features[index]).join(', ')}`).join('\n\n'),catalog.plans.map(item => button(item.name,'trial:'+item.id)));
+      return reply(catalog.plans.map(item => `${item.name} · ${money.format(planPrice(item,catalog.promotions))} ₽/мес\n${features.filter((_,index) => item.features[index]).join(', ')}`).join('\n\n'),catalog.plans.map(item => button(item.name,'trial:'+item.id)));
     case 'role':
       return reply('Кто выбирает пробный урок?',[button('Я родитель','parent'),button('Я ученик до 18 лет','student'),button('Я ученик, мне уже 18','adult')]);
     case 'grade':
@@ -99,20 +99,21 @@ export function renderJourney(state, {catalog,slots = [],botName,privacyUrl,demo
       const index = program?.subjects.indexOf(state.subject);
       const payload = index >= 0 ? `p${state.grade}_${state.program}_${index}_${state.source}` : '';
       const shareUrl = botName && payload ? `https://t.me/${botName}?start=${payload}` : '';
-      return reply(`Хороший выбор: ${state.subject}, ${state.grade} класс. Передай запись родителю: он сможет выбрать время и оставить свой контакт.${shareUrl ? '\n\n'+shareUrl : ''}`,demo && payload ? [button('Открыть как родитель','preview-parent:'+payload)] : [],{shareUrl});
+      return reply(`Хороший выбор: ${state.subject}, ${state.grade} класс. Передай запись родителю: он сможет выбрать время и оставить свой контакт.${shareUrl ? '\n\n'+shareUrl : ''}`,[],{shareUrl,parentPayload:payload});
     }
     case 'handoff':
       return reply(`Школьник выбрал пробный урок: ${state.subject}, ${state.grade} класс. Кто будет оформлять запись?`,[button('Я родитель, продолжить','parent')]);
     case 'slot':
+      if (!accepting) return reply('Школа пока не открыла запись на пробное занятие. Можно выбрать другую программу или задать вопрос.');
       return reply(slots.length ? 'Выберите время пробного урока (мск).' : 'Школа подберёт удобное время после заявки.',[
-        ...slots.slice(0,8).map(item => button(slotDate.format(item.at),'slot:'+item.id)),button('Подберите время для меня','slot:later')
+        ...slots.slice(0,8).map(item => button(slotDate.format(item.at)+(item.teacher?' · '+item.teacher:''),'slot:'+item.id)),button('Подберите время для меня','slot:later')
       ]);
     case 'consent':
-      return reply(demo ? 'В демо используем только вымышленный контакт.' : `Школа «${brand.name}» использует контакт, чтобы согласовать пробный урок.${privacyUrl ? '\nПолитика обработки: '+privacyUrl : ''}`,[button(demo ? 'Продолжить демо' : 'Согласен, продолжить','agree')]);
+      return reply(`Школа «${brand.name}» использует контакт, чтобы согласовать пробный урок.${privacyUrl ? '\nКак используется контакт: '+privacyUrl : ''}`,[button('Согласен, продолжить','agree')]);
     case 'contact':
-      return reply(demo ? 'Остался последний шаг. Можно подставить тестовый контакт.' : 'Поделитесь своим телефоном кнопкой или напишите свой Telegram @username.',demo ? [button('Отправить тестовую заявку','preview-contact')] : [],{contact:!demo});
+      return reply('Поделитесь своим телефоном кнопкой или напишите свой Telegram @username.',[],{contact:accepting});
     case 'done':
-      return reply(demo ? 'Демо-заявка принята. В рабочем режиме здесь будет номер заявки школы.' : `Заявка №${state.lead} принята. ${state.slot ? 'Школа свяжется с вами и пришлёт ссылку на урок.' : 'Школа свяжется с вами, чтобы подобрать время.'}`);
+      return reply(`Заявка №${state.lead} принята. ${state.booking ? `Пробный урок — ${slotDate.format(state.booking.at)} мск, ${state.booking.minutes} минут. Преподаватель: ${state.booking.teacher}. Школа свяжется с вами и пришлёт ссылку.` : 'Школа свяжется с вами, чтобы подобрать время.'}`);
     default:
       return renderJourney({step:'home'}, {catalog});
   }

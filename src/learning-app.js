@@ -1,9 +1,10 @@
 import './fonts.js';
 import './style.css';
 import './school-design.css';
-import { applyTheme,asset,esc,icon,paintIcons,wordmark } from './ui.js';
+import { applyTheme,asset,esc,icon,paintIcons,request,wordmark } from './ui.js';
 import { loadCatalog } from './public-catalog.js';
-import { openConversation } from './preview.js';
+import { bookingTable,openBooking,receiptStorageKey } from './booking.js';
+import { statuses } from '../shared/catalog.mjs';
 
 const root = document.querySelector('#school-app');
 const query = new URLSearchParams(location.search);
@@ -28,22 +29,35 @@ root.innerHTML = `<div class="learning-head"><header class="wrap site-header">${
       <h2 id="booking-title">Подбери программу</h2>
       <div class="learning-grades" role="group" aria-label="Класс">${grades.map(value=>`<button class="button" data-grade="${value}" aria-pressed="${value === grade}">${value} класс</button>`).join('')}</div>
       <div id="app-wizard"></div>
+      <button class="button outline open-in-telegram" data-my-booking>${icon('calendar-days')} Моя запись</button>
       ${botName ? `<a class="button outline open-in-telegram" href="https://t.me/${esc(botName)}?start=app">${icon('send')} Открыть чат в Telegram</a>` : ''}
+      <div class="my-booking" role="status"></div>
     </section>
   </div>`;
 paintIcons();
 const wizard = document.querySelector('#app-wizard');
-const drawWizard = () => openConversation(wizard,catalog,{embedded:true,live:live && accepting,grade});
+function drawWizard() {
+  if (!live && catalog.backend) {
+    const target=new URL('/app.html',catalog.backend);
+    target.search=query.toString();
+    window.location.replace(target.href);
+    return;
+  }
+  openBooking(wizard,catalog,{embedded:true,live:live && accepting,grade,program:query.get('program'),subject:query.has('subject') ? query.get('subject') : undefined,plan:query.get('plan'),handoff:query.get('parent')});
+}
 drawWizard();
 const telegram = window.Telegram?.WebApp;
 if (telegram?.initData) telegram.ready();
 
-root.addEventListener('click',event => {
+root.addEventListener('click',async event => {
   const button = event.target.closest('button');
   if (!button) return;
   if (button.dataset.grade) {
     grade=Number(button.dataset.grade);
     query.set('grade',grade);
+    query.delete('program');
+    query.delete('subject');
+    query.delete('parent');
     history.replaceState(null,'','?'+query.toString());
     for (const control of root.querySelectorAll('[data-grade]')) control.setAttribute('aria-pressed',String(control === button));
     drawWizard();
@@ -54,5 +68,16 @@ root.addEventListener('click',event => {
     const result=root.querySelector('.practice-result');
     result.textContent=correct ? 'Да! Делим 15 на 3 и прибавляем 2. Получается 7.' : 'Попробуй ещё. Для начала раздели обе части на 3.';
     result.dataset.correct=String(correct);
+  }
+  if ('myBooking' in button.dataset) {
+    const card=root.querySelector('.my-booking');
+    button.disabled=true;
+    try {
+      const key=localStorage.getItem(receiptStorageKey);
+      if (!key) {card.textContent='На этом устройстве пока нет записей. Если записывались в боте, проверьте /my.';return;}
+      const result=await request('booking/status',{key});
+      card.innerHTML=`<p><strong>№${esc(result.id)} · ${esc(statuses[result.status])}</strong></p>${bookingTable(result.booking,result.subject)}`;
+    } catch (problem) {card.textContent=problem.message;}
+    finally {button.disabled=false;}
   }
 });

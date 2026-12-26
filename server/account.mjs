@@ -6,7 +6,7 @@ const input = createInterface({input:process.stdin,output:process.stdout,termina
 const store = openStore(process.env.DB_PATH || './data/school.sqlite');
 try {
   const password = process.env.SCHOOL_ACCOUNT_PASSWORD ?? await input.question('Пароль для нового входа (от 12 символов, виден в консоли): ');
-  store.setUser({role,login,name:names.join(' '),password});
+  store.setUser({role,login,name:names.join(' '),password,telegramId:process.env.SCHOOL_ACCOUNT_TELEGRAM_ID});
   console.log('Учётная запись сохранена:',login);
 } catch (error) {
   console.error(error.message);

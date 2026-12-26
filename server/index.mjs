@@ -5,15 +5,20 @@ import { createServer } from 'node:http';
 import { extname,resolve,sep } from 'node:path';
 import { InputError,openStore } from './store.mjs';
 import { pollTelegram } from './telegram.mjs';
+import { telegramIdentity } from './telegram-auth.mjs';
 
 const env = process.env;
 const host = env.HOST || '127.0.0.1';
 const port = Number(env.PORT || 8787);
-const publicOrigin = env.PUBLIC_URL ? new URL(env.PUBLIC_URL).origin : `http://${host}:${port}`;
+const localOrigin=`http://${host}:${port}`;
+const publicOrigin = env.PUBLIC_URL ? new URL(env.PUBLIC_URL).origin : localOrigin;
+const allowedOrigins = new Set([localOrigin,publicOrigin]);
 const privacyUrl = /^https:\/\//.test(env.PRIVACY_URL ?? '') ? env.PRIVACY_URL : '';
 const configuredApp = URL.parse(env.TELEGRAM_APP_URL ?? '');
 const appUrl = configuredApp?.protocol === 'https:' ? configuredApp.href :
   publicOrigin.startsWith('https:') ? new URL('/app.html',publicOrigin).href : '';
+const staffUrl=publicOrigin.startsWith('https:') ? new URL('/crm.html?from=telegram',publicOrigin).href : '';
+const siteOrigin=URL.parse(env.SITE_ORIGIN ?? '')?.origin;
 const accepting = Boolean(privacyUrl);
 const store = openStore(env.DB_PATH || './data/school.sqlite');
 const sessions = new Map();
@@ -39,7 +44,7 @@ function throttle(req, key, max) {
 }
 
 async function json(req) {
-  if (req.headers.origin !== publicOrigin || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) throw new InputError('Недопустимый источник запроса.',403);
+  if (!allowedOrigins.has(req.headers.origin) || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) throw new InputError('Недопустимый источник запроса.',403);
   let bytes = 0;
   const chunks = [];
   for await (const chunk of req) {
@@ -56,35 +61,58 @@ async function json(req) {
   }
 }
 
-const sessionKey = req => /(?:^|; *)school_session=([\w-]{43})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-const cookie = (key, age) => 'school_session='+key+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(publicOrigin.startsWith('https:') ? '; Secure' : '');
+const cookieKey = req => /(?:^|; *)school_session=([\w-]{43})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+const accessKey = req => /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
+const sessionKey = req => accessKey(req) ?? cookieKey(req);
+const cookie = (key,age,origin) => 'school_session='+key+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+age+(origin?.startsWith('https:') ? '; Secure' : '');
 
 async function api(req,res,url) {
   const {pathname,searchParams} = url;
   const isPost = req.method === 'POST';
   if (req.method === 'GET') {
-    if (pathname === '/api/public') return reply(res,200,{...store.catalog(),accepting,privacyUrl,botName});
+    if (pathname === '/api/public') {
+      if (siteOrigin && req.headers.origin===siteOrigin) res.setHeader('Access-Control-Allow-Origin',siteOrigin);
+      res.setHeader('Vary','Origin');
+      return reply(res,200,{...store.catalog(),accepting,privacyUrl,botName});
+    }
     if (pathname === '/api/slots') return reply(res,200,store.availableSlots(searchParams.get('program') ?? ''));
   }
   if (isPost && pathname === '/api/trial') {
     if (!accepting) throw new InputError('Школа пока не открыла приём заявок.',503);
     throttle(req,'trial',15);
-    return reply(res,200,store.submit(await json(req),'web',{notify:!!env.TELEGRAM_ADMIN_CHAT_ID}));
+    return reply(res,200,store.submit(await json(req),'web',{notify:true}));
   }
-  if (isPost && pathname === '/api/login') {
+  if (isPost && pathname === '/api/booking/status') {
+    throttle(req,'receipt',30);
+    const {key}=await json(req);
+    const receipt=store.receiptForKey(key);
+    if (!receipt) throw new InputError('Запись не найдена.',404);
+    return reply(res,200,receipt);
+  }
+  if (isPost && ['/api/login','/api/telegram-login'].includes(pathname)) {
     throttle(req,'login',12);
-    const {login,password} = await json(req);
-    const actor = typeof login === 'string' && typeof password === 'string' && login.length <= 32 && password.length <= 200 ? store.user(login,password) : null;
+    const {login,password,initData} = await json(req);
+    const miniApp=pathname==='/api/telegram-login';
+    const telegramId=miniApp ? telegramIdentity(initData,env.TELEGRAM_BOT_TOKEN) : null;
+    if (miniApp && !telegramId) throw new InputError('Откройте кабинет заново через бота.',401);
+    const linked=telegramId ? store.staffForTelegram(telegramId) : null;
+    const username=miniApp && !login ? linked?.login || 'owner' : login;
+    const actor = typeof username === 'string' && typeof password === 'string' && username.length <= 32 && password.length <= 200 ? store.user(username,password) : null;
     if (!actor) throw new InputError('Проверьте логин и пароль.',401);
+    if (miniApp) {
+      if (linked && linked.login!==actor.login) throw new InputError('Этот Telegram привязан к другой учётной записи.',403);
+      store.bindTelegram(actor,telegramId);
+    }
     sessions.delete(sessionKey(req));
     const key = randomBytes(32).toString('base64url');
     const ttl = 8*60*60;
-    sessions.set(key,{actor,expires:Date.now()+ttl*1000});
-    res.setHeader('Set-Cookie',cookie(key,ttl));
+    sessions.set(key,{actor,miniApp,expires:Date.now()+ttl*1000});
+    if (miniApp) return reply(res,200,{actor,accessToken:key});
+    res.setHeader('Set-Cookie',cookie(key,ttl,req.headers.origin));
     return reply(res,200,actor);
   }
   const session = sessions.get(sessionKey(req));
-  if (!session || session.expires <= Date.now()) throw new InputError('Войдите в кабинет.',401);
+  if (!session || session.miniApp!==Boolean(accessKey(req)) || session.expires <= Date.now()) throw new InputError('Войдите в кабинет.',401);
   const {actor} = session;
   if (req.method === 'GET' && pathname === '/api/office') return reply(res,200,{actor,...store.office(actor)});
   if (!isPost) throw new InputError('Страница не найдена.',404);
@@ -92,13 +120,19 @@ async function api(req,res,url) {
   switch (pathname) {
     case '/api/logout':
       sessions.delete(sessionKey(req));
-      res.setHeader('Set-Cookie',cookie('',0));
+      res.setHeader('Set-Cookie',cookie('',0,req.headers.origin));
       break;
     case '/api/brand': store.saveBrand(actor,body); break;
     case '/api/program': store.saveProgram(actor,body); break;
     case '/api/plan': store.savePlan(actor,body); break;
+    case '/api/promotion': store.savePromotion(actor,body); break;
+    case '/api/teacher':
+      store.saveTeacher(actor,body);
+      for (const [key,value] of sessions) if (value.actor.login===body.login) sessions.delete(key);
+      break;
     case '/api/slot': store.saveSlot(actor,body); break;
     case '/api/slot/remove': store.removeSlot(actor,Number(body.id)); break;
+    case '/api/lesson': store.updateLesson(actor,body); break;
     case '/api/lead': store.setLead(actor,String(body.id),body); break;
     default: throw new InputError('Страница не найдена.',404);
   }
@@ -110,7 +144,7 @@ const server = createServer(async (req,res) => {
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
   try {
     const url = new URL(req.url,'http://localhost');
-    if (url.pathname === '/app.html') {
+    if (url.pathname === '/app.html' || url.pathname === '/crm.html') {
       res.setHeader('Content-Security-Policy',"frame-ancestors 'self' https://web.telegram.org");
     } else {
       res.setHeader('X-Frame-Options','DENY');
@@ -144,6 +178,6 @@ setInterval(() => {
   for (const [key,value] of sessions) if (value.expires <= now) sessions.delete(key);
 },60000).unref();
 if (env.TELEGRAM_BOT_TOKEN) {
-  pollTelegram(store,env,{privacyUrl,appUrl,enabled:accepting,onReady:name => { botName=name; }})
+  pollTelegram(store,env,{privacyUrl,appUrl,staffUrl,enabled:accepting,onReady:name => { botName=name; }})
     .catch(error => console.error(error.message.startsWith('Telegram ') || error.message.includes('webhook') ? error.message : 'Не удалось запустить Telegram. Проверьте сеть и токен.'));
 }

@@ -1,14 +1,15 @@
 import './fonts.js';
 import './style.css';
 import './school-design.css';
-import { defaultBrand,features,money } from '../shared/catalog.mjs';
+import { defaultBrand,features,money,planPrice } from '../shared/catalog.mjs';
 import { applyTheme,asset,esc,icon,paintIcons,wordmark } from './ui.js';
-import { openConversation } from './preview.js';
-import { showOffice } from './office.js';
+import { openBooking } from './booking.js';
+import { openAssistant } from './assistant-chat.js';
 import { defaultCatalog,loadCatalog } from './public-catalog.js';
 
 const root = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
+const helper = document.querySelector('#helper');
 let catalog = defaultCatalog();
 let live = false;
 let renderedSeason = '';
@@ -16,23 +17,28 @@ let renderedSeason = '';
 const trial = (label = 'Бесплатный пробный урок', variant = 'button-lime') =>
   `<button class="button ${variant}" data-trial>${label} ${icon('arrow-right')}</button>`;
 
-const appLink = (grade) => {
+const productLink = page => catalog.backend ? new URL('/'+page,catalog.backend).href : asset(page);
+function appLink(settings={}) {
   const query = new URLSearchParams(location.search);
-  if (grade) query.set('grade',grade);
+  for (const [key,value] of Object.entries(settings)) if (value !== undefined) query.set(key,value);
   const suffix = query.toString();
-  return esc(asset('app.html') + (suffix ? '?'+suffix : ''));
-};
+  return productLink('app.html') + (suffix ? '?'+suffix : '');
+}
+
+function telegramLink(label,variant='outline') {
+  return catalog.botName ? `<a class="button ${variant}" href="https://t.me/${esc(catalog.botName)}?start=website">${icon('send')} ${label}</a>` : '';
+}
 
 function header() {
   return `<a class="skip" href="#main-content">К содержанию</a><header class="site-header wrap">
     ${wordmark(catalog.brand)}
-    <nav aria-label="Основное меню"><a href="#programs">Программы</a><a href="#trial">Пробный урок</a><a href="#plans">Тарифы</a></nav>
-    <a class="button header-button" href="${appLink()}">${icon('layout-dashboard')} Приложение</a>
+    <nav aria-label="Основное меню"><a href="#programs">Программы</a><a href="#trial">Пробный урок</a><a href="#plans">Тарифы</a><a href="#questions">Вопросы</a></nav>
+    <a class="button header-button" href="${esc(appLink())}">${icon('layout-dashboard')} Приложение</a>
   </header>`;
 }
 
 function programCard(program,index) {
-  return `<article class="program card-tone-${index%3}">
+  return `<article class="program card-tone-${index%3}" data-grades="${esc(program.grades.join(' '))}">
     <div class="program-top"><span class="level">${esc(program.level)}</span><span class="program-icon">${icon(program.icon)}</span></div>
     <h3>${esc(program.title)}</h3><p>${esc(program.description)}</p>
     <div class="subject-list">${program.subjects.map((subject,number) => `<button data-program="${esc(program.id)}" data-subject="${number}">${esc(subject)}</button>`).join('')}</div>
@@ -41,15 +47,16 @@ function programCard(program,index) {
 }
 
 function planCard(plan,index) {
+  const price=planPrice(plan,catalog.promotions);
   return `<article class="plan plan-tone-${index}">
-    <h3>${esc(plan.name)}</h3><p>${esc(plan.description)}</p><p class="price"><strong>${money.format(plan.price)} ₽</strong> <span>/ месяц</span></p>
+    <h3>${esc(plan.name)}</h3><p>${esc(plan.description)}</p><p class="price"><strong>${money.format(price)} ₽</strong> <span>/ месяц</span>${price<plan.price ? ` <del>${money.format(plan.price)} ₽</del>` : ''}</p>
     <ul>${features.map((feature,number) => `<li class="${plan.features[number] ? '' : 'excluded'}">${icon(plan.features[number] ? 'check' : 'x')}<span>${esc(feature)}</span><span class="sr-only">${plan.features[number] ? ' включено' : ' отсутствует'}</span></li>`).join('')}</ul>
     <button class="button outline" data-plan="${esc(plan.id)}">Попробовать ${icon('arrow-right')}</button>
   </article>`;
 }
 
 function landing() {
-  const {brand,programs,plans,botName,accepting} = catalog;
+  const {brand,programs,plans,promotions} = catalog;
   const season = applyTheme(brand);
   renderedSeason = season.key;
   document.title = brand.name + ' — ОГЭ, ЕГЭ и школьные предметы';
@@ -63,21 +70,22 @@ function landing() {
           <p class="school-level">${icon('target')} ОГЭ, ЕГЭ и школьные предметы</p>
           <h1 id="hero-title">${headline}</h1>
           <p class="hero-copy">${esc(brand.tagline)}</p>
-          <div class="hero-actions">${trial()}<button class="button hero-secondary" data-preview>${icon('message-circle')} Попробовать бота</button></div>
+          <div class="hero-actions">${trial()}${telegramLink('Бот в Telegram','hero-secondary')}</div>
         </div>
         <div class="hero-art">
           <div class="hero-disc" aria-hidden="true"></div>
           <span class="hero-mark hero-mark-top" aria-hidden="true">${season.emoji}</span>
           <span class="hero-mark hero-mark-bottom" aria-hidden="true">✷</span>
           <img class="mascots" src="${asset('tiger-hero.webp')}" alt="Тигр Штрих и геккон летят на большом карандаше" width="900" height="900" fetchpriority="high">
-          <button type="button" class="mascot-label" data-preview aria-label="Открыть демо-бота ${esc(brand.mascot)}">Зови меня ${esc(brand.mascot)}!</button>
+          <button type="button" class="mascot-label" data-helper aria-label="Спросить помощника ${esc(brand.mascot)}">Зови меня ${esc(brand.mascot)}!</button>
         </div>
       </section>
-      ${grades.length ? `<div class="grade-dock wrap"><h2>В каком ты классе?</h2><nav aria-label="Выбрать класс">${grades.map(grade=>`<a href="${appLink(grade)}">${grade} класс ${icon('arrow-up-right')}</a>`).join('')}</nav></div>` : ''}
+      ${grades.length ? `<div class="grade-dock wrap"><h2>В каком ты классе?</h2><nav aria-label="Выбрать класс">${grades.map(grade=>`<a href="${esc(appLink({grade}))}">${grade} класс ${icon('arrow-up-right')}</a>`).join('')}</nav></div>` : ''}
   <div class="school-content">
     <section class="section wrap" id="programs" aria-labelledby="program-title">
       <div class="section-head"><div><h2 id="program-title">Что будем учить?</h2><p>Выбери класс и предмет. Начнём со сложной темы.</p></div></div>
-      ${programs.length ? `<div class="program-grid">${programs.map(programCard).join('')}</div>` : '<p>Школа обновляет список программ.</p>'}
+      ${programs.length ? `<div class="program-filters" role="group" aria-label="Фильтр программ">${[['','Все классы'],...grades.map(grade=>[grade,grade+' класс'])].map(([value,label])=>`<button type="button" class="button outline" data-grade-filter="${value}" aria-pressed="${value===''}">${label}</button>`).join('')}</div>
+      <p class="sr-only" data-filter-result role="status"></p><div class="program-grid">${programs.map(programCard).join('')}</div>` : '<p>Школа обновляет список программ.</p>'}
     </section>
     <section class="section wrap" id="trial" aria-labelledby="trial-title">
       <div class="trial-scene">
@@ -89,32 +97,47 @@ function landing() {
         </ol>
       </div>
     </section>
+    ${promotions.length ? `<section class="section wrap" id="promotions" aria-labelledby="promo-title"><div class="section-head"><div><h2 id="promo-title">Акции школы</h2></div></div><div class="school-promo-grid">${promotions.map(item=>`<article class="school-promo"><h3>${esc(item.title)}</h3><p>${esc(item.description)}</p>${item.end ? `<p><time datetime="${esc(item.end)}">До ${new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeZone:'UTC'}).format(new Date(item.end))} включительно</time></p>` : ''}${item.plan ? '<a href="#plans" class="button button-ink">Посмотреть тарифы</a>' : ''}</article>`).join('')}</div></section>` : ''}
     <section class="section wrap" id="plans" aria-labelledby="plans-title">
-      <div class="section-head"><div><h2 id="plans-title">Поддержка на выбор</h2><p>После пробного выбери удобный формат занятий.</p></div>${!live ? '<p class="price-note">Пример цен для демо</p>' : ''}</div>
+      <div class="section-head"><div><h2 id="plans-title">Поддержка на выбор</h2><p>После пробного выбери удобный формат занятий.</p></div></div>
       <div class="plan-grid">${plans.map(planCard).join('')}</div>
     </section>
+    <section class="section wrap" id="learning" aria-labelledby="learning-title">
+      <div class="learning-band">
+        <div><p class="trial-time">${icon('flask-conical')} Разминка</p><h2 id="learning-title">Попробуй одну задачу</h2><p>Проверь, как Штрих подсказывает следующий шаг. Потом выбери предмет и время первого урока.</p><a class="button button-ink" href="${esc(appLink())}">Подобрать программу ${icon('arrow-right')}</a></div>
+        <div class="practice"><p>Если 4x + 2 = 18, то чему равен x?</p><div class="practice-choices" role="group" aria-label="Ответы">${[3,4,5].map(value=>`<button class="button" data-practice="${value}" aria-pressed="false">${value}</button>`).join('')}</div><p class="practice-result" role="status"></p></div>
+      </div>
+    </section>
+    <section class="section wrap" aria-labelledby="help-title"><div class="help-band">
+      <img src="${asset('tiger-mark.webp')}" alt="" width="90" height="90" loading="lazy">
+      <div><h2 id="help-title">Остались вопросы?</h2><p>${esc(brand.mascot)} подскажет про ОГЭ, ЕГЭ, цены и пробный урок.</p></div>
+      <div class="help-actions"><button class="button button-lime" data-helper>${icon('message-circle')} Спросить помощника</button>${telegramLink('Открыть Telegram')}</div>
+    </div></section>
     <section class="section wrap faq" id="questions" aria-labelledby="questions-title">
       <h2 id="questions-title">Частые вопросы</h2>
       <div><details><summary>Как проходит пробный урок? ${icon('chevron-down')}</summary><p>Онлайн, 30 минут. Преподаватель разберёт с учеником тему и предложит план занятий.</p></details>
       <details><summary>Можно выбрать другой предмет? ${icon('chevron-down')}</summary><p>Да. Выбери нужный предмет на сайте, в боте или в приложении.</p></details>
-      <details><summary>Как записаться школьнику? ${icon('chevron-down')}</summary><p>Выбери предмет в боте и отправь ссылку родителю. Запись оформляет родитель или совершеннолетний ученик.</p></details></div>
+      <details><summary>Как записаться школьнику? ${icon('chevron-down')}</summary><p>Выбери предмет в боте и отправь ссылку родителю. Запись оформляет родитель или совершеннолетний ученик.</p></details>
+      <details><summary>Где посмотреть время и имя преподавателя? ${icon('chevron-down')}</summary><p>После выбора свободного окна время и имя преподавателя появятся в подтверждении заявки.</p></details>
+      <details><summary>Если свободных окон нет? ${icon('chevron-down')}</summary><p>Можно оставить заявку на подбор. Администратор свяжется с вами и предложит время.</p></details></div>
     </section>
   </div></main></div>
-  <footer class="school-footer"><div class="wrap footer">${wordmark(brand)}<span>${!live || !accepting ? 'Демонстрационная витрина' : '8–11 классы'}</span><div>
-    <a href="${appLink()}">Приложение</a><a href="#office">Кабинет школы</a>
-    ${botName ? `<a href="https://t.me/${esc(botName)}?start=website">Telegram ${icon('arrow-up-right')}</a>` : ''}</div></div></footer>`;
+  <footer class="school-footer"><div class="wrap footer">${wordmark(brand)}<span>8–11 классы</span><div>
+    <a href="${esc(appLink())}">Приложение</a><a href="${esc(productLink('crm.html'))}">Кабинет школы</a>
+    <a href="${esc(productLink('privacy.html'))}">Как используются контакты</a>
+    ${catalog.botName ? `<a href="https://t.me/${esc(catalog.botName)}?start=website">Telegram ${icon('arrow-up-right')}</a>` : ''}</div></div></footer>`;
   paintIcons();
 }
 
 function conversation(options = {}) {
-  openConversation(dialog,catalog,{ ...options,live:live && catalog.accepting && !options.preview });
+  if (!live && catalog.backend) location.assign(appLink(options));
+  else openBooking(dialog,catalog,{...options,live:live && catalog.accepting});
 }
 
 async function route() {
   const section = location.hash.slice(1);
   if (section === 'office') {
-    applyTheme(catalog.brand);
-    await showOffice(root,{ live,catalog,onCatalog:changes => { Object.assign(catalog,changes);applyTheme(catalog.brand); } });
+    location.replace(productLink('crm.html'));
     return;
   }
   if (!root.querySelector('.hero')) landing();
@@ -126,7 +149,24 @@ async function route() {
 root.addEventListener('click',event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if ('preview' in button.dataset) conversation({preview:true});
+  if ('helper' in button.dataset) openAssistant(helper,catalog);
+  if ('gradeFilter' in button.dataset) {
+    const grade=button.dataset.gradeFilter;
+    for (const control of root.querySelectorAll('[data-grade-filter]')) control.setAttribute('aria-pressed',String(control===button));
+    let visible=0;
+    for (const card of root.querySelectorAll('[data-grades]')) {
+      card.hidden=!!grade && !card.dataset.grades.split(' ').includes(grade);
+      if (!card.hidden) visible++;
+    }
+    root.querySelector('[data-filter-result]').textContent='Программ по фильтру: '+visible;
+  }
+  if ('practice' in button.dataset) {
+    const correct=button.dataset.practice==='4';
+    const practice=button.closest('.practice');
+    for (const choice of practice.querySelectorAll('[data-practice]')) choice.setAttribute('aria-pressed',String(choice===button));
+    const result=practice.querySelector('.practice-result');
+    result.textContent=correct?'Верно. 18 − 2 = 16, а 16 ÷ 4 = 4.':'Сначала вычти 2 из обеих частей, затем раздели на 4.';
+  }
   if ('trial' in button.dataset) conversation();
   if ('plan' in button.dataset) conversation({plan:button.dataset.plan});
   if ('program' in button.dataset) conversation({program:button.dataset.program,subject:button.dataset.subject});
