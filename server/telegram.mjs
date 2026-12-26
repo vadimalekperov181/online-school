@@ -16,7 +16,7 @@ export function botTransport(token) {
 }
 
 export function createBot(store, api, settings) {
-  const { botName,privacyUrl,adminChat,enabled } = settings;
+  const { botName,privacyUrl,adminChat,enabled,appUrl } = settings;
   const send = (chat,text,reply_markup) => api('sendMessage',{chat_id:chat,text,reply_markup,link_preview_options:{is_disabled:true}});
   const inline = (buttons, revision) => ({inline_keyboard:buttons.map(({label,action}) => [{text:label,callback_data:revision+'|'+action}])});
   const options = state => ({catalog:store.catalog(),slots:store.availableSlots(state.program ?? ''),botName,privacyUrl,requestId:randomUUID()});
@@ -26,7 +26,11 @@ export function createBot(store, api, settings) {
     if (view.contact) {
       await send(chat,view.text,{keyboard:[[{text:'Поделиться моим телефоном',request_contact:true}],[{text:'/cancel'}]],resize_keyboard:true,one_time_keyboard:true});
     } else {
-      await send(chat,view.text,inline(view.buttons,revision));
+      const keyboard = inline(view.buttons,revision);
+      if (state.step === 'home' && appUrl) {
+        keyboard.inline_keyboard.push([{text:'Открыть приложение',web_app:{url:appUrl}}]);
+      }
+      await send(chat,view.text,keyboard);
     }
     store.saveConversation(chat,{...state,revision});
   };

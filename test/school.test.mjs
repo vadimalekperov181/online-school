@@ -13,13 +13,24 @@ const adult = {role:'parent',grade:9,program:'oge',subject:'Математика
 test('seasonal changes use Moscow midnight and repeat across school years', () => {
   for (const year of [2026,2027,2028,2029,2030]) {
     assert.equal(seasonFor(new Date(year+'-11-30T20:59:59Z')).key,'autumn');
-    assert.deepEqual(seasonFor(new Date(year+'-11-30T21:00:00Z')), {key:'holiday',title:'Январский набор',cohort:year+1,emoji:'✦'});
+    assert.deepEqual(seasonFor(new Date(year+'-11-30T21:00:00Z')), {key:'holiday',title:'Новогодняя тема',cohort:year+1,emoji:'✦'});
     assert.equal(seasonFor(new Date(year+'-01-08T21:00:00Z')).key,'winter');
     assert.equal(seasonFor(new Date(year+'-02-28T21:00:00Z')).key,year===2028?'winter':'spring');
     assert.equal(seasonFor(new Date(year+'-06-02')).key,'summer');
     assert.equal(seasonFor(new Date(year+'-09-02')).key,'autumn');
     assert.equal(seasonFor(new Date(year+'-12-10'),'spring').key,'spring');
   }
+});
+
+test('a grade picked in the app opens its programs after role selection', () => {
+  const store = openStore(':memory:');
+  const resources={catalog:store.catalog(),slots:[],requestId:randomUUID()};
+  const state=changeJourney({ step:'role',source:'app',hintGrade:10 },'parent',resources);
+  assert.equal(state.grade,10);
+  assert.equal(state.step,'program');
+  assert.equal(state.source,'app');
+  assert.deepEqual(renderJourney(state,resources).buttons.map(button=>button.action),['program:ege','home']);
+  store.close();
 });
 
 test('minor chooses a subject and passes it to a parent without entering contact', () => {
@@ -88,9 +99,12 @@ test('Telegram handles start, callbacks, phone ownership and persistent lead', a
   const store=openStore(':memory:');
   const sent=[];
   const api=async(method,body)=>{if(method==='sendMessage') sent.push(body);};
-  const bot=createBot(store,api,{ enabled:true,botName:'sample_school_bot',privacyUrl:'https://example.test/privacy',adminChat:'777' });
+  const appUrl='https://example.test/app.html';
+  const bot=createBot(store,api,{ enabled:true,botName:'sample_school_bot',privacyUrl:'https://example.test/privacy',adminChat:'777',appUrl });
   const message={chat:{type:'private',id:101},from:{id:101}};
   await bot.handle({message:{...message,text:'/start january'}});
+  assert.equal(sent.at(-1).reply_markup.inline_keyboard.at(-1)[0].web_app.url,appUrl);
+  assert.doesNotMatch(sent.at(-1).text,/январский набор/i);
   for (const label of ['Записаться на пробный','Я родитель','9 класс','Подготовка к ОГЭ','Математика','Подберите время для меня','Согласен, продолжить']) {
     const buttons=sent.at(-1).reply_markup.inline_keyboard.flat();
     const button=buttons.find(item=>item.text===label);

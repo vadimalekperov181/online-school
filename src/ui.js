@@ -26,6 +26,6 @@ export function applyTheme(brand, date = new Date()) {
   return season;
 }
 
-export function wordmark(brand) {
-  return `<a href="#home" class="brand"><span class="brand-icon" aria-hidden="true"><img src="${asset('mascots.webp')}" alt="" width="34" height="34"></span><span translate="no">${esc(brand.name)}</span></a>`;
+export function wordmark(brand,href = '#home') {
+  return `<a href="${href}" class="brand"><span class="brand-icon" aria-hidden="true"><img src="${asset('tiger-mark.webp')}" alt="" width="48" height="48"></span><span translate="no">${esc(brand.name)}</span></a>`;
 }

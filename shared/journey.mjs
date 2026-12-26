@@ -1,4 +1,4 @@
-import { features, money, seasonFor, slotDate, sources } from './catalog.mjs';
+import { features, money, slotDate, sources } from './catalog.mjs';
 
 const button = (label, action) => ({label,action});
 const menu = button('← В начало','home');
@@ -36,7 +36,10 @@ export function changeJourney(state, action, resources) {
       if (key === 'parent') return { ...state,step:'slot',role:'parent' };
       break;
     case 'role':
-      if (['parent','adult','student'].includes(key)) return { ...state,step:'grade',role:key };
+      if (['parent','adult','student'].includes(key)) {
+        const next={ ...state,step:'grade',role:key };
+        return state.hintGrade ? changeJourney(next,'grade:'+state.hintGrade,resources) : next;
+      }
       break;
     case 'grade':
       if (key === 'grade' && [8,9,10,11].includes(Number(value))) {
@@ -73,9 +76,8 @@ export function renderJourney(state, {catalog,slots = [],botName,privacyUrl,demo
   const reply = (text, buttons = [], extra = {}) => ({text,buttons:[...buttons,menu],...extra});
   switch (state.step) {
     case 'home': {
-      const {title,cohort} = seasonFor(new Date(),brand.season);
       return {
-        text:`Привет! Я ${brand.mascot}, помощник школы «${brand.name}» 🪸\n\n${title} ${cohort}. На бесплатном пробном уроке за 30 минут разберём одну тему и составим план подготовки.`,
+        text:`На связи ${brand.mascot} из школы «${brand.name}» 🐯\n\nК чему готовимся: ОГЭ, ЕГЭ или школьная тема? На бесплатном пробном за 30 минут разберём задачу и составим план подготовки.`,
         buttons:[button('Записаться на пробный','trial'),button('Программы','programs'),button('Сравнить тарифы','plans')]
       };
     }

@@ -4,24 +4,29 @@ import { asset,esc,icon,paintIcons,request } from './ui.js';
 const stages = { role:'Кто записывается', grade:'Класс', program:'Программа', subject:'Предмет', slot:'Время', consent:'Согласие', contact:'Контакт' };
 const demoSlots = () => [1,2,4].map((days,index) => ({id:index+1,at:Date.now()+days*86400000}));
 
-export function openConversation(dialog,catalog,{preview,live,plan,program,subject}) {
-  const campaign = new URLSearchParams(location.search).get('from') || 'website';
+const conversations = new WeakMap();
+
+export function openConversation(dialog,catalog,{preview,live,plan,program,subject,grade,embedded = false}) {
+  const campaign = new URLSearchParams(location.search).get('from') || (embedded ? 'app' : 'website');
   const hint = catalog.programs.find(item => item.id === program);
-  let state = {...newJourney(campaign,catalog),hintProgram:hint?.id,hintSubject:hint?.subjects[Number(subject)]};
+  const hintGrade = [8,9,10,11].includes(Number(grade)) ? Number(grade) : undefined;
+  let state = {...newJourney(campaign,catalog),hintProgram:hint?.id,hintSubject:hint?.subjects[Number(subject)],hintGrade};
   if (!preview) state = {...state,step:'role',plan};
   let slots = [];
   let error = '';
   let pending = false;
   const resources = () => ({ catalog,slots,botName:catalog.botName,privacyUrl:catalog.privacyUrl,demo:!live,requestId:crypto.randomUUID() });
   const history = [];
+  if (!embedded && dialog.open) return;
+  conversations.get(dialog)?.abort();
   const stop = new AbortController();
+  conversations.set(dialog,stop);
   const listeners = {signal:stop.signal};
-  if (dialog.open) return;
 
   function draw(focus = true) {
     const view = renderJourney(state,resources());
     dialog.innerHTML = `<div class="chat">
-      <header class="chat-header"><span class="chat-avatar"><img src="${asset('mascots.webp')}" width="46" height="46" alt=""></span><div><h2 id="dialog-title">${preview ? 'Бот ' + esc(catalog.brand.name) : 'Пробный урок'}</h2><p>${live ? 'Запись в школу' : 'Интерактивное демо'}</p></div><button class="icon-button" data-close aria-label="Закрыть">${icon('x')}</button></header>
+      <header class="chat-header"><span class="chat-avatar"><img src="${asset('tiger-mark.webp')}" width="46" height="46" alt=""></span><div><h2 id="dialog-title">${preview ? 'Бот ' + esc(catalog.brand.name) : 'Пробный урок'}</h2><p>${live ? 'Запись в школу' : 'Интерактивное демо'}${hintGrade ? ' · '+hintGrade+' класс' : ''}</p></div>${embedded ? '' : `<button class="icon-button" data-close aria-label="Закрыть">${icon('x')}</button>`}</header>
       <div class="chat-body">
         ${stages[state.step] ? `<p class="chat-stage">${esc(stages[state.step])}</p>` : ''}
         <p class="bubble" tabindex="-1">${esc(view.text)}</p>
@@ -44,7 +49,7 @@ export function openConversation(dialog,catalog,{preview,live,plan,program,subje
   }
 
   dialog.addEventListener('click',async event => {
-    if (event.target === dialog || event.target.closest('[data-close]')) { dialog.close();return; }
+    if (!embedded && (event.target === dialog || event.target.closest('[data-close]'))) { dialog.close();return; }
     if (pending) return;
     const action = event.target.closest('[data-action]')?.dataset.action;
     const back = event.target.closest('[data-back]');
@@ -96,8 +101,10 @@ export function openConversation(dialog,catalog,{preview,live,plan,program,subje
       if (field && error) { field.value=contact;field.focus(); }
     }
   },listeners);
-  dialog.addEventListener('close',() => stop.abort(),{once:true});
+  if (!embedded) dialog.addEventListener('close',() => stop.abort(),{...listeners,once:true});
   draw(false);
-  dialog.showModal();
-  dialog.querySelector('.bubble').focus();
+  if (!embedded) {
+    dialog.showModal();
+    dialog.querySelector('.bubble').focus();
+  }
 }

@@ -11,6 +11,9 @@ const host = env.HOST || '127.0.0.1';
 const port = Number(env.PORT || 8787);
 const publicOrigin = env.PUBLIC_URL ? new URL(env.PUBLIC_URL).origin : `http://${host}:${port}`;
 const privacyUrl = /^https:\/\//.test(env.PRIVACY_URL ?? '') ? env.PRIVACY_URL : '';
+const configuredApp = URL.parse(env.TELEGRAM_APP_URL ?? '');
+const appUrl = configuredApp?.protocol === 'https:' ? configuredApp.href :
+  publicOrigin.startsWith('https:') ? new URL('/app.html',publicOrigin).href : '';
 const accepting = Boolean(privacyUrl);
 const store = openStore(env.DB_PATH || './data/school.sqlite');
 const sessions = new Map();
@@ -105,9 +108,13 @@ async function api(req,res,url) {
 const server = createServer(async (req,res) => {
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
-  res.setHeader('X-Frame-Options','DENY');
   try {
     const url = new URL(req.url,'http://localhost');
+    if (url.pathname === '/app.html') {
+      res.setHeader('Content-Security-Policy',"frame-ancestors 'self' https://web.telegram.org");
+    } else {
+      res.setHeader('X-Frame-Options','DENY');
+    }
     if (url.pathname === '/runtime.json') return reply(res,200,{mode:'live'});
     if (url.pathname === '/health' && req.method === 'GET') return reply(res,200,{ok:true, telegram:!!botName});
     if (url.pathname.startsWith('/api/')) return await api(req,res,url);
@@ -137,6 +144,6 @@ setInterval(() => {
   for (const [key,value] of sessions) if (value.expires <= now) sessions.delete(key);
 },60000).unref();
 if (env.TELEGRAM_BOT_TOKEN) {
-  pollTelegram(store,env,{privacyUrl,enabled:accepting,onReady:name => { botName=name; }})
+  pollTelegram(store,env,{privacyUrl,appUrl,enabled:accepting,onReady:name => { botName=name; }})
     .catch(error => console.error(error.message.startsWith('Telegram ') || error.message.includes('webhook') ? error.message : 'Не удалось запустить Telegram. Проверьте сеть и токен.'));
 }

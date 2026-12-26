@@ -1,7 +1,7 @@
 export const defaultBrand = {
-  name: 'Онлайн-школа', mascot: 'Акси',
-  headline: 'К экзаменам с понятным планом',
-  tagline: 'Начните с бесплатного пробного урока. Разберём одну тему, найдём пробелы и составим план до экзамена.',
+  name: 'Онлайн-школа', mascot: 'Штрих',
+  headline: 'Сложное станет понятным.',
+  tagline: 'Готовимся к ОГЭ и ЕГЭ, подтягиваем школьные темы. На пробном разберём задачу, которая стопорит, и составим план.',
   accent: '', season: 'auto'
 };
 
@@ -29,7 +29,7 @@ export function seasonFor(date = new Date(), override = 'auto') {
   const key = override in seasonNames && override !== 'auto' ? override : computed;
   return {
     key,
-    title: {holiday:'Январский набор',winter:'Зимний набор',spring:'Весенняя подготовка',summer:'Летняя практика',autumn:'Осенний набор'}[key],
+    title: {holiday:'Новогодняя тема',winter:'Зима',spring:'Весна',summer:'Лето',autumn:'Осень'}[key],
     cohort: month === 12 ? year + 1 : year,
     emoji: {holiday:'✦',winter:'❄',spring:'✿',summer:'☀',autumn:'✧'}[key]
   };
@@ -39,5 +39,5 @@ export const statuses = {
   new: 'Новая', contacted: 'Связались', booked: 'Пробный назначен',
   attended: 'Пробный проведён', paid: 'Оплачено', closed: 'Закрыта'
 };
-export const sources = { website:'Сайт', direct:'Telegram', january:'Январский набор', december:'Декабрьская база', circle:'Видеокружок' };
+export const sources = { website:'Сайт', direct:'Telegram', app:'Приложение', january:'Кампания подготовки', december:'Декабрьская база', circle:'Видеокружок' };
 export const money = new Intl.NumberFormat('ru-RU');
