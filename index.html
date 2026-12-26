@@ -3,20 +3,16 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Пробный урок и план подготовки к ОГЭ, ЕГЭ и занятиям в 8 классе.">
-    <meta name="theme-color" content="#191047">
-    <link rel="icon" href="./tiger-mark.png" type="image/png">
-    <title>Онлайн-школа — подготовка к ОГЭ и ЕГЭ</title>
-    <script type="module" crossorigin src="./assets/home-CDqif1PN.js"></script>
-    <link rel="modulepreload" crossorigin href="./assets/school-design-CVS1plL0.js">
-    <link rel="modulepreload" crossorigin href="./assets/public-catalog-CS1Y6AwB.js">
-    <link rel="modulepreload" crossorigin href="./assets/assistant-chat-H3kOt5Ki.js">
-    <link rel="stylesheet" crossorigin href="./assets/school-design-BtqAV3AI.css">
-    <link rel="stylesheet" crossorigin href="./assets/assistant-chat-BhxmvhF1.css">
+    <meta name="robots" content="noindex">
+    <title>Онлайн-школа в Telegram</title>
+    <script>
+      const source = new URLSearchParams(location.search).get('from');
+      const campaign = ['december','january','circle','app'].includes(source) ? source : 'website';
+      location.replace('https://t.me/OnlineSchoolTestRu_bot?start=' + campaign);
+    </script>
+    <noscript><meta http-equiv="refresh" content="0;url=https://t.me/OnlineSchoolTestRu_bot?start=website"></noscript>
   </head>
   <body>
-    <div id="app"></div>
-    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
-    <dialog id="helper" class="question-dialog" aria-labelledby="helper-title"></dialog>
+    <a href="https://t.me/OnlineSchoolTestRu_bot?start=website">Открыть онлайн-школу в Telegram</a>
   </body>
 </html>
