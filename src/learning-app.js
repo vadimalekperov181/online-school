@@ -3,11 +3,13 @@ import './style.css';
 import './school-design.css';
 import './mini-design.css';
 import './season-design.css';
+import './mini-content.css';
 import { applyTheme,asset,esc,icon,paintIcons,request,wordmark } from './ui.js';
 import { loadCatalog } from './public-catalog.js';
 import { bookingTable,openBooking,receiptStorageKey } from './booking.js';
 import { seasonScenes,statuses } from '../shared/catalog.mjs';
 import { openAssistant } from './assistant-chat.js';
+import { miniContent,setupPractice } from './mini-content.js';
 
 const root = document.querySelector('#school-app');
 const query = new URLSearchParams(location.search);
@@ -20,19 +22,14 @@ const stepIndex={home:0,role:0,grade:0,program:1,subject:1,share:1,handoff:2,slo
 const scene=seasonScenes[applyTheme(brand).key];
 document.title = 'Приложение · ' + brand.name;
 
-root.innerHTML = `<div class="learning-head"><header class="wrap site-header">${wordmark(brand,asset('./'))}<div class="mini-top-actions"><button class="button header-button" data-my-booking>${icon('calendar-days')} Моя запись</button><a class="button header-button mini-home" href="${asset('./')}">${icon('chevron-left')} На сайт</a></div></header></div>
+root.innerHTML = `<div class="learning-head" id="school-top"><header class="wrap site-header">${wordmark(brand,'#school-top')}<div class="mini-top-actions"><button class="button header-button" data-my-booking>${icon('calendar-days')} Моя запись</button></div></header></div>
   <div class="learning-layout mini-layout wrap">
     <div class="learning-intro">
       <div class="mini-hero"><div class="mini-hero-copy"><p class="mini-trial-chip">${icon('clock')} 30 минут · бесплатно</p><h1>Пробный урок<span>и план занятий</span></h1><p data-season-message>${scene.mini}</p><div class="mini-app-help"><button class="button button-lime" data-assistant>${icon('message-circle')} Задать вопрос</button></div></div>
         <div class="mini-art"><span aria-hidden="true">✷</span><img src="${asset('tiger-hero.webp')}" alt="" width="900" height="900" fetchpriority="high"></div></div>
-      <section class="practice" aria-labelledby="practice-title">
-        <h2 id="practice-title">Разминка по математике</h2><p>Какое число подходит вместо x?</p><p class="equation" aria-label="Три умножить на икс минус два равно пятнадцати">3(x − 2) = 15</p>
-        <div class="practice-choices">${[3,5,7].map(value=>`<button class="button" data-answer="${value}" aria-pressed="false">${value}</button>`).join('')}</div>
-        <p class="practice-result" role="status"></p>
-      </section>
     </div>
-    <section class="learning-booking mini-journey" aria-labelledby="booking-title">
-      <h2 id="booking-title">Маршрут к пробному</h2>
+    <section class="learning-booking mini-journey" id="booking" aria-labelledby="booking-title">
+      <h2 id="booking-title" tabindex="-1">Маршрут к пробному</h2>
       <div class="mini-map">
         <div class="mini-track" aria-hidden="true"></div>
         <ol aria-label="Этапы записи">${stops.map(([label,glyph])=>`<li data-route-stop><span class="mini-node">${icon(glyph)}</span><span>${label}</span></li>`).join('')}</ol>
@@ -41,14 +38,17 @@ root.innerHTML = `<div class="learning-head"><header class="wrap site-header">${
       <div id="app-wizard"></div>
     </section>
   </div>
+  <nav class="mini-jump wrap" aria-label="Разделы мини-приложения"><a href="#practice">Разминка</a><a href="#results">Результаты</a>${programs.length?'<a href="#programs">Программы</a>':''}${catalog.plans.length?'<a href="#plans">Тарифы</a>':''}<a href="#questions">Вопросы</a></nav>
+  ${miniContent(catalog)}
   <dialog class="question-dialog" aria-labelledby="helper-title"></dialog>
   <dialog class="mini-receipt" aria-labelledby="receipt-title"><div class="chat"><header class="chat-header"><div><h2 id="receipt-title">Моя запись</h2></div><button class="icon-button" data-close-receipt aria-label="Закрыть">${icon('x')}</button></header><div class="chat-body my-booking" role="status"></div></div></dialog>`;
-paintIcons();
+setupPractice(root.querySelector('#practice'));
 const wizard = document.querySelector('#app-wizard');
 const map = root.querySelector('.mini-map');
 const nodes = [...map.querySelectorAll('[data-route-stop]')];
 const receipt = root.querySelector('.mini-receipt');
 const helper = root.querySelector('.question-dialog');
+const bookingTitle = root.querySelector('#booking-title');
 function refreshTheme() {
   root.querySelector('[data-season-message]').textContent=seasonScenes[applyTheme(brand).key].mini;
 }
@@ -70,43 +70,46 @@ function drawWizard() {
 }
 drawWizard();
 const telegram = window.Telegram?.WebApp;
-if (telegram?.initData) telegram.ready();
+if (telegram?.initData) {
+  telegram.ready();
+  telegram.expand?.();
+}
+
+function chooseTrial({grade:nextGrade,program,subject}={}) {
+  if (grades.includes(nextGrade)) query.set('grade',nextGrade);
+  else query.delete('grade');
+  grade=grades.includes(nextGrade)?nextGrade:null;
+  for (const key of ['parent','program','subject','plan']) query.delete(key);
+  if (program) query.set('program',program);
+  if (Number.isInteger(subject) && subject>=0) query.set('subject',subject);
+  history.replaceState(null,'','?'+query.toString());
+  for (const control of root.querySelectorAll('[data-grade]')) control.setAttribute('aria-pressed',String(Number(control.dataset.grade)===grade));
+  drawWizard();
+}
+
+function focusBooking() {
+  bookingTitle.scrollIntoView({block:'start'});
+  bookingTitle.focus({preventScroll:true});
+}
 
 root.addEventListener('click',async event => {
   const button = event.target.closest('button');
   if (event.target===receipt || button?.hasAttribute('data-close-receipt')) {receipt.close();return;}
   if (!button) return;
-  if ('assistant' in button.dataset) openAssistant(helper,catalog,{onTrial:selection=>{
+  if ('assistant' in button.dataset) openAssistant(helper,catalog,{site:'',onTrial:selection=>{
     if (grades.includes(selection.grade)) {
-      grade=selection.grade;
-      query.set('grade',grade);
-      query.delete('parent');
-      query.delete('program');
-      query.delete('subject');
-      if (selection.program) query.set('program',selection.program);
-      if (Number.isInteger(selection.subject) && selection.subject>=0) query.set('subject',selection.subject);
-      history.replaceState(null,'','?'+query.toString());
-      for (const control of root.querySelectorAll('[data-grade]')) control.setAttribute('aria-pressed',String(Number(control.dataset.grade)===grade));
-      drawWizard();
+      chooseTrial(selection);
     }
-    document.getElementById('booking-title').scrollIntoView({block:'start'});
+    focusBooking();
   }});
-  if (button.dataset.grade) {
-    grade=Number(button.dataset.grade);
-    query.set('grade',grade);
-    query.delete('program');
-    query.delete('subject');
-    query.delete('parent');
-    history.replaceState(null,'','?'+query.toString());
-    for (const control of root.querySelectorAll('[data-grade]')) control.setAttribute('aria-pressed',String(control === button));
-    drawWizard();
-  }
-  if (button.dataset.answer) {
-    const correct=button.dataset.answer === '7';
-    for (const control of root.querySelectorAll('[data-answer]')) control.setAttribute('aria-pressed',String(control === button));
-    const result=root.querySelector('.practice-result');
-    result.textContent=correct ? 'Да! Делим 15 на 3 и прибавляем 2. Получается 7.' : 'Попробуй ещё. Для начала раздели обе части на 3.';
-    result.dataset.correct=String(correct);
+  if (button.dataset.grade) chooseTrial({grade:Number(button.dataset.grade)});
+  if (button.dataset.startProgram) {
+    const program=programs.find(item=>item.id===button.dataset.startProgram);
+    if (program) {
+      const nextGrade=program.grades.includes(grade)?grade:program.grades.length===1?program.grades[0]:null;
+      chooseTrial({grade:nextGrade,program:program.id,subject:Number(button.dataset.startSubject)});
+      focusBooking();
+    }
   }
   if ('myBooking' in button.dataset) {
     const card=root.querySelector('.my-booking');
