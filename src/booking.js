@@ -20,7 +20,7 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
   let slots = [];
   let error = '';
   let pending = false;
-  const resources = () => ({catalog,slots,botName:catalog.botName,privacyUrl:catalog.privacyUrl,accepting:live,requestId:crypto.randomUUID()});
+  const resources = () => ({catalog,slots,botName:catalog.botName,accepting:live,requestId:crypto.randomUUID()});
   const history = [];
   if (!embedded && dialog.open) return;
   conversations.get(dialog)?.abort();
