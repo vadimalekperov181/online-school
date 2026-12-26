@@ -191,8 +191,19 @@ export async function showOffice(root,{live,catalog,onCatalog}) {
     root.querySelector('[data-filter]')?.addEventListener('change',event=>{
       filter=event.target.value;render();root.querySelector('[data-filter]')?.focus();
     });
-    for (const button of root.querySelectorAll('[data-tab]')) button.onclick=()=>{
-      tab=button.dataset.tab;message='';render();root.querySelector('[data-tab="'+tab+'"]')?.focus();
+    for (const button of root.querySelectorAll('[data-tab]')) button.onclick=async()=>{
+      const selected=button.dataset.tab;
+      tab=selected;message='';
+      if (live) {
+        try { await load(); }
+        catch (problem) {
+          if (!here()) return;
+          if (problem.status===401) { login(problem.message);return; }
+          error=true;message=problem.message;
+        }
+      }
+      render();
+      if (here() && tab===selected) root.querySelector('[data-tab="'+tab+'"]')?.focus();
     };
     for (const button of root.querySelectorAll('[data-remove]')) button.onclick=()=>save('slot/remove',{id:Number(button.dataset.remove)},button);
     const logout=root.querySelector('[data-logout]');

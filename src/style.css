@@ -83,7 +83,8 @@ label { display:grid; gap:5px; font-size:.88rem; font-weight:800; }
 .hero-spark { position:absolute; font-size:clamp(1.8rem,4vw,3.5rem); line-height:1; font-weight:800; z-index:2; }
 .hero-spark-top { top:15%; right:15%; color:#fffdf4; transform:rotate(12deg); text-shadow:0 2px #4c397359; }
 .hero-spark-bottom { bottom:16%; left:4%; color:var(--purple); transform:rotate(-13deg); }
-.mascot-label { position:absolute; z-index:2; bottom:12%; left:13%; background:#fffdf5; border:1px solid #4f3d714b; padding:8px 13px; border-radius:12px 12px 2px 12px; font-weight:850; font-size:.85rem; transform:rotate(-5deg); }
+.mascot-label { position:absolute; z-index:2; bottom:12%; left:13%; min-height:44px; color:var(--ink); background:#fffdf5; border:1px solid #4f3d714b; padding:8px 13px; border-radius:12px 12px 2px 12px; font-weight:850; font-size:.85rem; transform:rotate(-5deg); }
+.mascot-label:hover { background:#fff0c1; }
 
 .section { padding-top:66px; }
 .section-head { display:flex; align-items:end; justify-content:space-between; gap:12px; margin-bottom:22px; }

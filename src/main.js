@@ -41,7 +41,7 @@ function landing() {
         <span class="hero-orbit" aria-hidden="true"></span><span class="hero-dot-grid" aria-hidden="true"></span>
         <span class="hero-spark hero-spark-top" aria-hidden="true">${season.emoji}</span><span class="hero-spark hero-spark-bottom" aria-hidden="true">✷</span>
         <img class="mascots" src="${asset('mascots.webp')}" alt="Аксолотль с тетрадью и капибара с карандашом" width="960" height="960" fetchpriority="high">
-        <span class="mascot-label">Привет, я ${esc(brand.mascot)}!</span>
+        <button type="button" class="mascot-label" data-preview aria-label="Открыть демо-бота ${esc(brand.mascot)}">Привет, я ${esc(brand.mascot)}!</button>
       </div>
     </section>
     <section class="section" id="programs" aria-labelledby="program-title">
