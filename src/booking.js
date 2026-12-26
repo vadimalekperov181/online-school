@@ -1,5 +1,5 @@
 import { changeJourney,newJourney,renderJourney } from '../shared/journey.mjs';
-import { slotDate } from '../shared/catalog.mjs';
+import { slotDate,sources } from '../shared/catalog.mjs';
 import { asset,esc,icon,paintIcons,request } from './ui.js';
 
 const stages = { role:'Кто записывается', grade:'Класс', program:'Программа', subject:'Предмет', slot:'Время', consent:'Согласие', contact:'Контакт' };
@@ -12,7 +12,8 @@ export function bookingTable(booking,subject) {
 }
 
 export function openBooking(dialog,catalog,{live,plan,program,subject,grade,handoff,embedded = false,onProgress}) {
-  const campaign = new URLSearchParams(location.search).get('from') || (embedded ? 'app' : 'website');
+  const requestedSource=new URLSearchParams(location.search).get('from');
+  const campaign = Object.hasOwn(sources,requestedSource) ? requestedSource : embedded ? 'app' : 'website';
   const hint = catalog.programs.find(item => item.id === program);
   const hintGrade = [8,9,10,11].includes(Number(grade)) ? Number(grade) : undefined;
   const initial=newJourney(handoff || campaign,catalog);
@@ -30,7 +31,16 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
 
   function draw(focus = true) {
     const view = renderJourney(state,resources());
-    const question=pending && state.step==='slot' ? 'Проверяем свободное время…' : view.text;
+    const showTelegram=!live && !!catalog.botName && state.step!=='share';
+    const telegramSlot=showTelegram && ['handoff','slot'].includes(state.step);
+    const selectedGrade=state.grade ?? state.hintGrade;
+    const selectedProgram=catalog.programs.find(item=>item.id===(state.program ?? state.hintProgram));
+    const selectedIndex=selectedProgram?.subjects.indexOf(state.subject ?? state.hintSubject) ?? -1;
+    const payload=selectedGrade ? `b${selectedGrade}_${selectedIndex>=0?selectedProgram.id:''}_${selectedIndex>=0?selectedIndex:''}_${campaign}` : campaign;
+    const bookingUrl=`https://t.me/${catalog.botName}?start=${encodeURIComponent(state.step==='handoff'?handoff:payload)}`;
+    const insideTelegram=typeof window.Telegram?.WebApp?.initData==='string' && Boolean(window.Telegram.WebApp.initData);
+    const question=pending && state.step==='slot' ? 'Проверяем свободное время…' : telegramSlot ?
+      'Класс и предмет сохранены. Продолжите в Telegram, чтобы выбрать время и оставить контакт.' : view.text;
     dialog.innerHTML = `<div class="chat">
       ${embedded ? '' : `<header class="chat-header"><span class="chat-avatar"><img src="${asset('tiger-mark.webp')}" width="46" height="46" alt=""></span><div><h2 id="dialog-title">Пробный урок</h2><p>Запись в школу</p></div><button class="icon-button" data-close aria-label="Закрыть">${icon('x')}</button></header>`}
       <div class="chat-body">
@@ -38,11 +48,11 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
         <p class="bubble" tabindex="-1">${esc(question)}</p>
         ${bookingTable(state.booking,state.subject)}
         ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
-        <div class="chat-actions">${view.buttons.filter(button=>!embedded || button.action!=='home' || !['role','grade','program','subject'].includes(state.step)).map(button => `<button class="button ${button.action === 'home' ? 'outline chat-home' : 'chat-choice'}" data-action="${esc(button.action)}" ${pending ? 'disabled' : ''}>${esc(button.label)}</button>`).join('')}</div>
+        <div class="chat-actions">${(telegramSlot?[]:view.buttons).filter(button=>!embedded || button.action!=='home' || !['role','grade','program','subject'].includes(state.step)).map(button => `<button class="button ${button.action === 'home' ? 'outline chat-home' : 'chat-choice'}" data-action="${esc(button.action)}" ${pending ? 'disabled' : ''}>${esc(button.label)}</button>`).join('')}</div>
         ${view.contact ? `<form class="chat-contact"><label>Телефон или Telegram<input name="contact" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="+7 900 000-00-00 или @username"></label><button class="button primary" ${pending ? 'disabled' : ''}>Отправить заявку ${icon('send')}</button></form>` : ''}
         ${view.shareUrl ? `<a class="button outline" href="https://t.me/share/url?url=${encodeURIComponent(view.shareUrl)}" target="_blank" rel="noopener">Поделиться в Telegram ${icon('send')}</a>` : ''}
         ${state.step==='consent' && catalog.privacyUrl ? `<a class="button text-button" href="${esc(catalog.privacyUrl)}" target="_blank" rel="noopener noreferrer">Как используется контакт ${icon('arrow-up-right')}</a>` : ''}
-        ${!live && catalog.botName ? `<a class="button outline" href="https://t.me/${esc(catalog.botName)}?start=${esc(state.source)}">Открыть в Telegram ${icon('arrow-up-right')}</a>` : ''}
+        ${showTelegram ? `<a class="button ${telegramSlot?'primary':'outline'}" ${insideTelegram?'data-telegram':''} href="${esc(bookingUrl)}">${telegramSlot?'Выбрать время в Telegram':'Продолжить в Telegram'} ${icon('arrow-up-right')}</a>` : ''}
         ${history.length && state.step !== 'done' ? `<button class="button text-button" data-back ${pending ? 'disabled' : ''}>${icon('chevron-left')} Назад</button>` : ''}
       </div>
     </div>`;
@@ -60,6 +70,12 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
   dialog.addEventListener('click',async event => {
     if (!embedded && (event.target === dialog || event.target.closest('[data-close]'))) { dialog.close();return; }
     if (pending) return;
+    const telegram=event.target.closest('[data-telegram]');
+    if (telegram && window.Telegram?.WebApp?.openTelegramLink) {
+      event.preventDefault();
+      window.Telegram.WebApp.openTelegramLink(telegram.href);
+      return;
+    }
     const action = event.target.closest('[data-action]')?.dataset.action;
     const back = event.target.closest('[data-back]');
     if (!action && !back) return;

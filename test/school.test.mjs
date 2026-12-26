@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHmac,randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { planPrice,seasonFor } from '../shared/catalog.mjs';
-import { answerQuestion } from '../shared/assistant.mjs';
+import { advise,answerQuestion } from '../shared/assistant.mjs';
 import { changeJourney,newJourney,renderJourney } from '../shared/journey.mjs';
 import { openStore } from '../server/store.mjs';
 import { createBot } from '../server/telegram.mjs';
@@ -106,7 +106,7 @@ test('Telegram handles start, callbacks, phone ownership and persistent lead', a
   const bot=createBot(store,api,{ enabled:true,botName:'sample_school_bot',privacyUrl:'https://example.test/privacy',adminChat:'777',appUrl,staffUrl });
   const message={chat:{type:'private',id:101},from:{id:101}};
   await bot.handle({message:{...message,text:'/admin'}});
-  assert.equal(sent.at(-1).reply_markup.inline_keyboard[0][0].web_app.url,staffUrl);
+  assert.equal(sent.length,0);
   await bot.handle({message:{...message,text:'/start january'}});
   assert.equal(sent.at(-1).reply_markup.inline_keyboard.at(-1)[0].web_app.url,appUrl);
   assert.doesNotMatch(sent.at(-1).text,/январский набор/i);
@@ -126,6 +126,38 @@ test('Telegram handles start, callbacks, phone ownership and persistent lead', a
   await bot.notify();
   assert.equal(sent.at(-1).chat_id,'777');
   assert.equal(store.notifications().length,0);
+  store.close();
+});
+
+test('Telegram staff desk requires a one-use private invite and an intentional second step',async()=>{
+  const store=openStore(':memory:');
+  store.setUser({...admin,password:'local-fixture-admin'});
+  const invite=store.createStaffInvite('owner');
+  const sent=[];
+  const bot=createBot(store,async(method,body)=>{if(method==='sendMessage') sent.push(body);},{botName:'sample_school_bot'});
+  const privateChat=id=>({chat:{id,type:'private'},from:{id}});
+  const ask=(id,text)=>bot.handle({message:{...privateChat(id),text}});
+  const tap=(id,data,from=id)=>bot.handle({callback_query:{id:randomUUID(),data,from:{id:from},message:privateChat(id)}});
+  await ask(42,'админ');
+  assert.doesNotMatch(sent.pop().text,/управление|кабинет/i);
+  await ask(42,'/admin');
+  await tap(42,'staff:menu');
+  assert.equal(sent.length,0);
+  await ask(42,'/start staff_'+invite);
+  assert.equal(store.staffForTelegram('42').login,'owner');
+  await ask(43,'/start staff_'+invite);
+  assert.equal(store.staffForTelegram('43'),undefined);
+  await ask(42,'/admin');
+  assert.deepEqual(sent.at(-1).reply_markup.inline_keyboard,[[{text:'Открыть кабинет',callback_data:'staff:menu'}]]);
+  await tap(42,'staff:menu',43);
+  assert.equal(sent.at(-1).text,'Вход в управление школой');
+  await tap(42,'staff:menu');
+  assert.match(sent.at(-1).text,/Управление школой/);
+  await tap(42,'staff:price:group');
+  await ask(42,'4 500');
+  assert.equal(store.catalog().plans.find(plan=>plan.id==='group').price,4500);
+  await ask(42,'/start');
+  assert.doesNotMatch(JSON.stringify(sent.at(-1)),/staff:|Кабинет/);
   store.close();
 });
 
@@ -191,5 +223,30 @@ test('assistant answers from published catalog and shares active pricing with th
   for (const [question,expected] of samples) assert.equal(answerQuestion(question,catalog).action ?? '',expected,question);
   assert.match(answerQuestion('Сколько стоит?',catalog).text,/3\s192/);
   assert.doesNotMatch(answerQuestion('Что есть для 9 класса?',catalog).text,/ЕГЭ/);
+  store.close();
+});
+
+test('assistant keeps role and subject across messages, without treating age as grade',()=>{
+  const store=openStore(':memory:');
+  const catalog=store.catalog();
+  let context;
+  const ask=message=>{
+    const response=advise(message,catalog,context);
+    context=response.context;
+    return response;
+  };
+  assert.match(ask('Привет!').text,/Здравствуйте/);
+  assert.match(ask('Хочу обучить ребёнка математике').text,/в каком классе/i);
+  assert.match(ask('Ему пятнадцать лет').text,/15 лет/);
+  assert.equal(context.grade,undefined);
+  const response=ask('В девятом классе');
+  assert.deepEqual(response.selection,{grade:9,program:'oge',subject:'Математика',role:'parent'});
+  assert.match(ask('А сколько стоит?').text,/Группа/);
+  assert.equal(ask('Давайте').selection.subject,'Математика');
+  assert.match(ask('Какой опыт у преподавателей?').text,/Имя преподавателя/);
+  const started=newJourney('b9_oge_0_app',catalog);
+  assert.equal(started.source,'app');
+  assert.equal(changeJourney(started,'parent',{catalog}).step,'slot');
+  assert.equal(changeJourney(started,'student',{catalog}).step,'share');
   store.close();
 });

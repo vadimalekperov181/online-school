@@ -97,7 +97,10 @@ function valuesFor(form) {
   }
   if (['program','promotion'].includes(type)) body.active=values.has('active');
   if (type==='plan') body.features=features.map((_,index)=>values.has('feature-'+index));
-  if (type==='teacher') body.create=values.has('create');
+  if (type==='teacher') {
+    body.create=values.has('create');
+    body.publicProfile=values.has('publicProfile');
+  }
   if (type==='lesson') {
     body.completed=values.has('completed');
     if (body.at) body.at=Date.parse(body.at+'+03:00');
@@ -157,6 +160,7 @@ export async function showOffice(root,{live,catalog,telegram}) {
         <nav aria-label="Разделы кабинета">${allowed.map(key=>`<button class="button ${key===tab?'active':''}" ${key===tab?'aria-current="page"':''} data-tab="${key}">${icon(views[key][1])} ${!admin && key==='catalog'?'Мои услуги':views[key][0]}</button>`).join('')}</nav>
       </aside>
       <div class="office-content"><p class="notice crm-message" role="status">${esc(message)}</p>
+        ${data.canPublish && ['teachers','catalog','promotions','brand'].includes(tab)?`<button class="button outline" data-publish>${icon('arrow-up-right')} Опубликовать изменения на сайте</button>`:''}
         ${views[tab][2](data,admin,state)}</div>
       </main>`;
     paintIcons();
@@ -193,6 +197,15 @@ export async function showOffice(root,{live,catalog,telegram}) {
     const info=button.dataset;
     try {
       if ('logout' in info) {await api('logout',{});login();return;}
+      if ('publish' in info) {
+        button.disabled=true;
+        try {
+          const result=await api('publish',{});
+          message=result.changed?'Витрина поставлена на обновление в GitHub Pages.':'Витрина уже показывает актуальный каталог.';
+          render();
+        } finally {button.disabled=false;}
+        return;
+      }
       if (info.tab) {await load();tab=info.tab;state.lead=null;state.lesson=null;}
       else if (info.lead) {state.lead=info.lead;tab='leads';}
       else if (info.lesson) {state.lesson=Number(info.lesson);tab='slots';}

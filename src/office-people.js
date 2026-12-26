@@ -106,6 +106,8 @@ function teacherForm(person={}) {
     <label>${person.login?'Новый пароль (по желанию)':'Пароль от 12 символов'}<input name="password" type="password" minlength="12" maxlength="200" autocomplete="new-password" ${person.login?'':'required'}></label>
     <label class="wide">Предметы<input name="subjects" maxlength="250" value="${esc(person.subjects)}"></label>
     <label class="wide">О преподавателе<textarea name="bio" maxlength="600" rows="2">${esc(person.bio)}</textarea></label>
+    <label>Опыт преподавания, лет<input name="experienceYears" type="number" min="0" max="70" value="${esc(person.experience_years)}"></label>
+    <label class="line"><input type="checkbox" name="publicProfile" ${person.public_profile?'checked':''}> Публиковать имя, предметы, описание и опыт</label>
     ${person.login?'':'<input type="hidden" name="create" value="true">'}
     <button class="button primary">${person.login?'Сохранить преподавателя':'Добавить преподавателя'}</button>
   </form>`;

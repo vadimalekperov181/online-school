@@ -11,6 +11,9 @@ export function newJourney(payload, catalog) {
   const subject = program?.subjects[Number(index)];
   const source = Object.hasOwn(sources,campaign) ? campaign : Object.hasOwn(sources,payload) ? payload : 'direct';
   const initial = { step:'home', source };
+  if (/^b(?:8|9|10|11)$/.test(prefix)) {
+    return {...initial,step:'role',hintGrade:grade,hintProgram:program?.id,hintSubject:subject};
+  }
   return /^p(?:8|9|10|11)$/.test(prefix) && subject
     ? { ...initial,step:'handoff',grade,program:program.id,subject }
     : initial;
@@ -77,7 +80,7 @@ export function renderJourney(state, {catalog,slots = [],botName,privacyUrl,acce
   switch (state.step) {
     case 'home': {
       return {
-        text:`На связи ${brand.mascot} из школы «${brand.name}» 🐯\n\nК чему готовимся: ОГЭ, ЕГЭ или школьная тема? На бесплатном пробном за 30 минут разберём задачу и составим план подготовки.`,
+        text:`Здравствуйте! Я ${brand.mascot}, помощник школы «${brand.name}». 🐯\n\nНапишите, в каком классе учится ребёнок и какой предмет нужен. Я помогу подобрать программу, сравнить тарифы или записаться на бесплатный пробный урок.`,
         buttons:[button('Записаться на пробный','trial'),button('Программы','programs'),button('Сравнить тарифы','plans')]
       };
     }

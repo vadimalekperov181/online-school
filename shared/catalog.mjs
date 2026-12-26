@@ -1,7 +1,7 @@
 export const defaultBrand = {
   name: 'Онлайн-школа', mascot: 'Штрих',
   headline: 'Сложное станет понятным.',
-  tagline: 'Готовимся к ОГЭ и ЕГЭ, подтягиваем школьные темы. На пробном разберём задачу, которая стопорит, и составим план.',
+  tagline: 'Подготовка к ОГЭ и ЕГЭ и помощь со школьными предметами. На бесплатном пробном уроке разберём сложную тему и составим план занятий.',
   accent: '', season: 'auto', palette:'auto'
 };
 
@@ -19,6 +19,13 @@ export const plans = [
 ];
 
 export const seasonNames = { auto: 'По календарю', holiday: 'Новый год', winter: 'Зима', spring: 'Весна', summer: 'Лето', autumn: 'Осень' };
+export const seasonScenes = {
+  holiday:{title:'Новый год с понятным планом',description:'Начните с бесплатного пробного урока. Выберите тему, которую хочется понять до конца каникул, и узнайте, как готовиться дальше.',mini:'Выберите одну сложную тему. Штрих поможет найти программу на каникулы и после них.'},
+  winter:{title:'Подготовка на второе полугодие',description:'Разберём, какие темы уже получаются и чему стоит уделить время до весны.',mini:'Выберите предмет, чтобы составить план на второе полугодие.'},
+  spring:{title:'Весенняя подготовка к экзаменам',description:'На пробном определим, какие экзаменационные задания стоит повторить в первую очередь.',mini:'Выберите предмет и проверьте, какие задания стоит повторить до экзамена.'},
+  summer:{title:'Летом можно вернуться к сложной теме',description:'На пробном выберем одну тему прошедшего года и предложим задания для самостоятельной практики.',mini:'Выберите тему, к которой хочется вернуться летом.'},
+  autumn:{title:'Уверенное начало учебного года',description:'Сверим базовые знания, новые школьные темы и составим план занятий на первую четверть.',mini:'Выберите предмет и начните с темы, которая сейчас даётся сложнее всего.'}
+};
 export const palettes = { auto:'По сезону',violet:'Кобальтовый',navy:'Синий',berry:'Вишнёвый',forest:'Хвойный' };
 const calendar = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Moscow',month:'numeric',day:'numeric',year:'numeric'});
 export const slotDate = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
@@ -43,6 +50,8 @@ export const statuses = {
 };
 export const sources = { website:'Сайт', direct:'Telegram', app:'Приложение', january:'Кампания подготовки', december:'Декабрьская база', circle:'Видеокружок' };
 export const money = new Intl.NumberFormat('ru-RU');
+const russianPlural=new Intl.PluralRules('ru');
+export const yearUnit=years=>({one:'год',few:'года',many:'лет',other:'лет'})[russianPlural.select(years)];
 
 export function currentPromotions(promotions = [],date = new Date()) {
   const day=schoolDate.format(date);

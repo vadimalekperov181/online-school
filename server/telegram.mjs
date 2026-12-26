@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { changeJourney, newJourney, renderJourney } from '../shared/journey.mjs';
-import { answerQuestion } from '../shared/assistant.mjs';
+import { advise } from '../shared/assistant.mjs';
 import { slotDate,statuses } from '../shared/catalog.mjs';
 import { InputError } from './store.mjs';
+import { createStaffDesk } from './telegram-staff.mjs';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
 
@@ -20,6 +21,7 @@ export function botTransport(token) {
 export function createBot(store, api, settings) {
   const { botName,privacyUrl,adminChat,enabled,appUrl,staffUrl } = settings;
   const send = (chat,text,reply_markup) => api('sendMessage',{chat_id:chat,text,reply_markup,link_preview_options:{is_disabled:true}});
+  const staffDesk=createStaffDesk(store,api,send,staffUrl,settings.publishPages);
   const inline = (buttons, revision) => ({inline_keyboard:buttons.map(({label,action}) => [{text:label,callback_data:revision+'|'+action}])});
   const options = state => ({catalog:store.catalog(),slots:store.availableSlots(state.program ?? ''),botName,privacyUrl,accepting:enabled,requestId:randomUUID()});
   const display = async (chat,state) => {
@@ -31,19 +33,30 @@ export function createBot(store, api, settings) {
       const keyboard = inline(view.buttons,revision);
       if (state.step === 'home' && appUrl) {
         keyboard.inline_keyboard.push([{text:'Открыть приложение',web_app:{url:appUrl}}]);
-        const staff=store.staffForTelegram(chat);
-        if (staff && staffUrl) keyboard.inline_keyboard.push([{text:staff.role==='admin'?'Админ-панель':'Кабинет преподавателя',web_app:{url:staffUrl}}]);
       }
       await send(chat,view.text,keyboard);
     }
     store.saveConversation(chat,{...state,revision});
   };
+  const startTakingLesson = (source,selection) => ({
+    step:'role',source,hintGrade:selection?.grade,hintProgram:selection?.program,hintSubject:selection?.subject
+  });
+  async function talk(chat,question,state) {
+    const revision=randomUUID().slice(0,8);
+    const answer=advise(question,store.catalog(),state.assist);
+    const buttons=answer.choices.map((label,index)=>({label,action:'ask:'+index}));
+    if (answer.action==='trial' || answer.selection) buttons.push({label:'Перейти к записи',action:'book'});
+    buttons.push({label:'В начало',action:'home'});
+    await send(chat,answer.text,inline(buttons,revision));
+    store.saveConversation(chat,{...state,revision,assist:answer.context,choices:answer.choices,selection:answer.selection});
+  }
   async function handle(update) {
     const callback = update.callback_query;
     const message = callback?.message ?? update.message;
     if (message?.chat?.type !== 'private') return;
     const chat = String(message.chat.id);
-    const state = store.loadConversation(chat);
+    if (await staffDesk(chat,message,callback)) return;
+    const state = store.loadConversation(chat) ?? newJourney('',store.catalog());
     if (callback) {
       const [revision,action] = (callback.data ?? '').split('|');
       if (!state || state.revision !== revision || !action) {
@@ -51,6 +64,15 @@ export function createBot(store, api, settings) {
         return;
       }
       await api('answerCallbackQuery',{callback_query_id:callback.id});
+      const answerIndex=/^ask:(\d+)$/.exec(action)?.[1];
+      if (answerIndex!==undefined && state.choices?.[Number(answerIndex)]) {
+        await talk(chat,state.choices[Number(answerIndex)],state);
+        return;
+      }
+      if (action==='book') {
+        await display(chat,startTakingLesson(state.source,state.selection ?? state.assist));
+        return;
+      }
       if (!enabled && action === 'agree') {
         await send(chat,'Сбор заявок пока закрыт. Можно посмотреть программы и тарифы.');
         return;
@@ -59,14 +81,6 @@ export function createBot(store, api, settings) {
       return;
     }
     const text = message.text?.trim() ?? '';
-    if (/^\/admin(?:@\w+)?(?:\s|$)/.test(text)) {
-      if (!staffUrl) {
-        await send(chat,'Кабинет открывается после настройки HTTPS-адреса школы.');
-      } else {
-        await send(chat,'Откройте кабинет и введите логин и пароль в приложении.',{inline_keyboard:[[{text:'Открыть кабинет школы',web_app:{url:staffUrl}}]]});
-      }
-      return;
-    }
     if (text==='/id') {await send(chat,'Ваш Telegram ID: '+chat);return;}
     if (text==='/my') {
       const recent=store.receiptForChat(chat);
@@ -77,7 +91,8 @@ export function createBot(store, api, settings) {
     }
     if (/^\/(start|cancel)(?:@\w+)?(?:\s|$)/.test(text)) {
       if (state?.step === 'contact') await send(chat,'Предыдущий шаг закрыт.',{remove_keyboard:true});
-      await display(chat,newJourney(text.split(/\s+/)[1] ?? '',store.catalog()));
+      const payload=text.startsWith('/cancel')?'':text.split(/\s+/)[1] ?? '';
+      await display(chat,newJourney(payload,store.catalog()));
       return;
     }
     if (text === '/privacy') {
@@ -85,12 +100,19 @@ export function createBot(store, api, settings) {
       return;
     }
     if (text === '/help') {
-      await send(chat,'Спросите про ОГЭ, ЕГЭ, цены или пробный урок. Для выбора программы нажмите /start. Кабинет школы открывается по /admin.');
+      await send(chat,'Напишите, например: «Хочу подтянуть математику, ребёнок в 8 классе». Можно спросить о ценах, времени или программе. Проверить свою запись можно командой /my.');
       return;
     }
-    if (!state || state.step !== 'contact' || !enabled) {
-      if (text && !text.startsWith('/')) await send(chat,answerQuestion(text,store.catalog()).text);
-      else await send(chat,'Выберите кнопку в последнем сообщении или откройте /start.');
+    const page= { '/programs':'programs','/prices':'plans','/trial':'role' }[text];
+    if (page) {
+      if (state.step==='contact') await send(chat,'Вы вернулись к выбору программы.',{remove_keyboard:true});
+      await display(chat,{...newJourney(state.source,store.catalog()),step:page});
+      return;
+    }
+    const isContact=/^(?:@[A-Za-z0-9_]{5,32}|\+?[\d\s().-]{9,24})$/.test(text);
+    if (state.step !== 'contact' || !enabled || (!message.contact && !isContact)) {
+      if (text && !text.startsWith('/')) await talk(chat,text,state);
+      else if (text.startsWith('/')) await send(chat,'Откройте /start или напишите, чем вам помочь.');
       return;
     }
     if (message.contact && Number(message.contact.user_id) !== Number(message.from.id)) {
@@ -118,8 +140,7 @@ export function createBot(store, api, settings) {
     const recipient=adminChat || store.adminTelegram();
     if (!recipient) return;
     for (const job of store.notifications()) {
-      const buttons=staffUrl ? {inline_keyboard:[[{text:'Открыть CRM',web_app:{url:staffUrl}}]]} : undefined;
-      await send(recipient,`Новая заявка №${job.id}\n${job.grade} класс · ${job.subject}\n${job.program_title}\nОткройте кабинет школы, чтобы посмотреть детали.`,buttons);
+      await send(recipient,`Новая заявка №${job.id}\n${job.grade} класс · ${job.subject}\n${job.program_title}`);
       store.clearNotification(job.id);
     }
   }
@@ -131,7 +152,7 @@ export async function pollTelegram(store, env, settings) {
   const me = await api('getMe');
   const webhook = await api('getWebhookInfo');
   if (webhook.url) throw new Error('Этот бот уже подключён к webhook. Для проекта нужен отдельный бот.');
-  await api('setMyCommands',{commands:[{command:'start',description:'Программы и пробный урок'},{command:'my',description:'Моя запись'},{command:'admin',description:'Кабинет школы'},{command:'id',description:'Мой Telegram ID'},{command:'cancel',description:'В начало'},{command:'privacy',description:'Обработка контакта'},{command:'help',description:'Помощь'}]});
+  await api('setMyCommands',{commands:[{command:'start',description:'Открыть меню'},{command:'trial',description:'Записаться на пробный урок'},{command:'programs',description:'Программы по классам'},{command:'prices',description:'Стоимость занятий'},{command:'my',description:'Моя запись'},{command:'help',description:'Помощь'}]});
   if (settings.appUrl) await api('setChatMenuButton',{menu_button:{type:'web_app',text:'Приложение',web_app:{url:settings.appUrl}}});
   const bot = createBot(store,api,{...settings,botName:me.username,adminChat:env.TELEGRAM_ADMIN_CHAT_ID});
   settings.onReady(me.username);
@@ -144,7 +165,8 @@ export async function pollTelegram(store, env, settings) {
         nextNotification = Date.now()+15000;
         try { await bot.notify(); } catch { console.warn('Telegram: уведомление в кабинет будет повторено.'); }
       }
-      const updates = await api('getUpdates',{offset,timeout:15,allowed_updates:['message','callback_query']},23000);
+      const updates = await api('getUpdates',{offset,timeout:6,allowed_updates:['message','callback_query']},17000);
+      settings.onPoll?.();
       for (const update of updates) {
         try {
           await bot.handle(update);
@@ -155,7 +177,7 @@ export async function pollTelegram(store, env, settings) {
         offset = update.update_id+1;
       }
     } catch (error) {
-      console.warn('Telegram: повторяем подключение.', error.message.startsWith('Telegram ') ? error.message : '');
+      console.warn('Telegram: повторяем подключение.',error.message.startsWith('Telegram ') ? error.message : error.cause?.code ?? error.name);
       await pause(5000);
     }
   }

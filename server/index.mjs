@@ -6,6 +6,7 @@ import { extname,resolve,sep } from 'node:path';
 import { InputError,openStore } from './store.mjs';
 import { pollTelegram } from './telegram.mjs';
 import { telegramIdentity } from './telegram-auth.mjs';
+import { pagesPublisher } from './pages-catalog.mjs';
 
 const env = process.env;
 const host = env.HOST || '127.0.0.1';
@@ -26,6 +27,8 @@ const sessions = new Map();
 const limits = new Map();
 const dist = resolve('dist');
 let botName = '';
+let lastTelegramPoll = 0;
+const publishPages=env.PAGES_PUBLISH_ENABLED==='1' ? pagesPublisher(()=>store.catalog({scheduled:true}),()=>botName) : null;
 const mime = { '.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.html':'text/html; charset=utf-8','.json':'application/json','.webp':'image/webp','.png':'image/png','.woff2':'font/woff2','.svg':'image/svg+xml' };
 
 function reply(res,status,data) {
@@ -123,10 +126,13 @@ async function api(req,res,url) {
   const session = sessions.get(sessionKey(req));
   if (!session || session.miniApp!==Boolean(accessKey(req)) || session.expires <= Date.now()) throw new InputError('Войдите в кабинет.',401);
   const {actor} = session;
-  if (req.method === 'GET' && pathname === '/api/office') return reply(res,200,{actor,...store.office(actor)});
+  if (req.method === 'GET' && pathname === '/api/office') return reply(res,200,{actor,...store.office(actor),canPublish:actor.role==='admin' && Boolean(publishPages)});
   if (!isPost) throw new InputError('Страница не найдена.',404);
   const body = await json(req);
   switch (pathname) {
+    case '/api/publish':
+      if (actor.role!=='admin' || !publishPages) throw new InputError('Публикация недоступна.',403);
+      return reply(res,200,{changed:await publishPages()});
     case '/api/logout':
       sessions.delete(sessionKey(req));
       res.setHeader('Set-Cookie',cookie('',0,req.headers.origin));
@@ -159,7 +165,7 @@ const server = createServer(async (req,res) => {
       res.setHeader('X-Frame-Options','DENY');
     }
     if (url.pathname === '/runtime.json') return reply(res,200,{mode:'live'});
-    if (url.pathname === '/health' && req.method === 'GET') return reply(res,200,{ok:true, telegram:!!botName});
+    if (url.pathname === '/health' && req.method === 'GET') return reply(res,200,{ok:true,telegram:Date.now()-lastTelegramPoll<50000});
     if (url.pathname.startsWith('/api/')) return await api(req,res,url);
     if (!['GET','HEAD'].includes(req.method)) throw new InputError('Метод недоступен.',405);
     const path = resolve(dist,'.'+(url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));
@@ -186,7 +192,13 @@ setInterval(() => {
   for (const [key,value] of limits) if (value.until <= now) limits.delete(key);
   for (const [key,value] of sessions) if (value.expires <= now) sessions.delete(key);
 },60000).unref();
-if (env.TELEGRAM_BOT_TOKEN) {
-  pollTelegram(store,env,{privacyUrl,appUrl,staffUrl,enabled:accepting,onReady:name => { botName=name; }})
-    .catch(error => console.error(error.message.startsWith('Telegram ') || error.message.includes('webhook') ? error.message : 'Не удалось запустить Telegram. Проверьте сеть и токен.'));
+async function startTelegram() {
+  try {
+    await pollTelegram(store,env,{privacyUrl,appUrl,staffUrl,publishPages,enabled:accepting,onReady:name=>{botName=name;},onPoll:()=>{lastTelegramPoll=Date.now();}});
+  } catch (error) {
+    const needsSetup=error.message.includes('webhook') || /Telegram getMe HTTP 401/.test(error.message);
+    console.error('Telegram:',needsSetup || error.message.startsWith('Telegram ') ? error.message : error.cause?.code ?? error.name);
+    if (!needsSetup) setTimeout(startTelegram,10000).unref();
+  }
 }
+if (env.TELEGRAM_BOT_TOKEN) startTelegram();
