@@ -30,6 +30,34 @@
 .login > .panel { width:min(440px,100%); background:#fff9ff; }
 .login > .panel p { color:var(--muted); }
 .login > .panel a { margin-top:12px; }
+.crm-entrance {
+  display:grid; grid-template-columns:minmax(0,1.1fr) minmax(290px,.9fr);
+  width:min(1000px,calc(100% - 48px)); gap:17px; padding:27px 0 40px;
+}
+.crm-welcome {
+  position:relative; isolation:isolate; display:flex; align-items:center; overflow:hidden;
+  min-height:290px; color:white; background:var(--canvas); padding:22px; border-radius:18px 18px 45px 18px;
+}
+.crm-welcome > div { z-index:1; max-width:61%; }
+.crm-welcome h1 { color:var(--lime); font-size:clamp(1.8rem,4.2vw,3.5rem); line-height:1.12; }
+.crm-welcome h1 + p { max-width:23ch; margin-top:10px; }
+.crm-welcome-tag { display:inline-flex; align-items:center; gap:6px; margin-bottom:11px; font-size:.82rem; font-weight:850; }
+.crm-welcome-tag svg { width:17px; height:17px; }
+.crm-welcome img {
+  position:absolute; right:-8%; bottom:-3%; width:58%; height:auto;
+  animation:crm-welcome-in 490ms ease-out both;
+}
+.crm-login-card { align-self:center; padding:20px; border-color:#a68bcc; border-radius:15px; background:#fff9ff; margin:0; }
+.crm-login-card h2 { font-size:clamp(1.12rem,2.6vw,1.52rem); }
+.crm-login-card h2 svg { margin-right:4px; color:var(--purple); }
+.crm-login-card > a { margin-top:11px; }
+@keyframes crm-welcome-in {
+  from { opacity:0; transform:translate3d(15px,9px,0); }
+  to { opacity:1; transform:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .crm-welcome img { animation:none; }
+}
 
 @media (max-width:740px) {
   .office { grid-template-columns:minmax(0,1fr); gap:13px; padding-top:13px; }
@@ -37,4 +65,8 @@
   .office-sidebar nav { display:flex; flex-wrap:wrap; gap:2px; }
   .crm-table th,.crm-table td { padding-inline:9px; }
   .office .crm-extra { grid-template-columns:minmax(0,1fr); }
+  .crm-entrance { width:calc(100% - 24px); grid-template-columns:minmax(0,1fr); padding-top:13px; gap:12px; }
+  .crm-welcome { min-height:172px; padding:15px; }
+  .crm-welcome h1 { font-size:clamp(1.5rem,6.7vw,2.4rem); }
+  .crm-welcome img { width:46%; right:0; bottom:0; }
 }

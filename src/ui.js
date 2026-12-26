@@ -9,8 +9,9 @@ export const asset = file => import.meta.env.BASE_URL+file;
 export const checked = condition => condition ? 'checked' : '';
 export const option = (value,label,selected) => `<option value="${esc(value)}" ${String(value) === String(selected) ? 'selected' : ''}>${esc(label)}</option>`;
 
-export async function request(path,body,accessToken) {
-  const response = await fetch(asset('api/'+path),{
+export async function request(path,body,accessToken,backend) {
+  const target=backend ? new URL('/api/'+path,backend) : asset('api/'+path);
+  const response = await fetch(target,{
     cache:'no-store',
     headers:{ ...(body === undefined ? {} : {'Content-Type':'application/json'}),...(accessToken ? {Authorization:'Bearer '+accessToken} : {}) },
     ...(body === undefined ? {} : {method:'POST',body:JSON.stringify(body)})

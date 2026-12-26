@@ -22,7 +22,7 @@ function appLink(settings={}) {
   const query = new URLSearchParams(location.search);
   for (const [key,value] of Object.entries(settings)) if (value !== undefined) query.set(key,value);
   const suffix = query.toString();
-  return productLink('app.html') + (suffix ? '?'+suffix : '');
+  return asset('app.html') + (suffix ? '?'+suffix : '');
 }
 
 function telegramLink(label,variant='outline') {
@@ -130,8 +130,7 @@ function landing() {
 }
 
 function conversation(options = {}) {
-  if (!live && catalog.backend) location.assign(appLink(options));
-  else openBooking(dialog,catalog,{...options,live:live && catalog.accepting});
+  openBooking(dialog,catalog,{...options,live:Boolean((live || catalog.backend) && catalog.accepting)});
 }
 
 async function route() {

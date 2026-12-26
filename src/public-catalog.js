@@ -15,7 +15,6 @@ export async function loadCatalog() {
       if (/^[A-Za-z0-9_]{5,32}$/.test(runtime.botName ?? '')) catalog.botName=runtime.botName;
       const backend=URL.parse(runtime.backend ?? '');
       if (backend?.protocol==='https:') {
-        catalog.backend=backend.origin;
         const remote=await fetch(new URL('/api/public',backend),{cache:'no-store',signal:AbortSignal.timeout(6000)});
         if (remote.ok) catalog={...await remote.json(),backend:backend.origin};
       }

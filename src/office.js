@@ -13,6 +13,13 @@ function header(data) {
   return `<div class="learning-head"><header class="site-header wrap office-header">${wordmark(data.brand,asset('./'))}<a class="button header-button" href="${asset('./')}">${icon('chevron-left')} На витрину</a>${data.actor ? '<button class="button header-button" data-logout>Выйти</button>' : ''}</header></div>`;
 }
 
+function entrance(content) {
+  return `<main class="wrap crm-entrance"><section class="crm-welcome" aria-labelledby="team-title">
+    <div><p class="crm-welcome-tag">${icon('graduation-cap')} Для команды школы</p><h1 id="team-title">Кабинет школы</h1><p>Заявки, преподаватели и расписание в одном месте.</p></div>
+    <img src="${asset('tiger-hero.webp')}" alt="" width="900" height="900" fetchpriority="high">
+  </section>${content}</main>`;
+}
+
 function programForm(program,canPublish=true) {
   return `<form class="edit-form" data-save="program" data-id="${esc(program.id)}">
     <label>Название<input name="title" value="${esc(program.title)}" maxlength="120" required></label>
@@ -106,7 +113,7 @@ export async function showOffice(root,{live,catalog,telegram}) {
   const state={status:'',search:'',teacher:'',period:'upcoming',day:''};
   applyTheme(catalog.brand);
   if (!live) {
-    root.innerHTML=`${header(catalog)}<main class="wrap login"><div class="panel"><h1>Кабинет школы</h1><p>Войдите через команду /admin в Telegram.</p>${catalog.botName ? `<a class="button primary" href="https://t.me/${esc(catalog.botName)}">Открыть Telegram</a>` : ''}</div></main>`;
+    root.innerHTML=header(catalog)+entrance(`<section class="panel crm-login-card"><h2>Вход через Telegram</h2><p>Откройте бота и отправьте /admin.</p>${catalog.botName ? `<a class="button primary" href="https://t.me/${esc(catalog.botName)}">${icon('send')} Открыть Telegram</a>` : ''}</section>`);
     paintIcons();
     return;
   }
@@ -114,11 +121,11 @@ export async function showOffice(root,{live,catalog,telegram}) {
   const load=async()=>{data=await api('office');};
   function login(problem='') {
     accessToken=undefined;
-    root.innerHTML=`${header(catalog)}<main class="wrap login"><form class="panel edit-form" data-login>
-      <h1 class="wide">Кабинет школы</h1><p class="wide">Заявки, преподаватели и расписание</p>
+    root.innerHTML=header(catalog)+entrance(`<form class="panel edit-form crm-login-card" data-login>
+      <h2 class="wide">${icon('lock-keyhole')} Войти в кабинет</h2>
       <label class="wide">${telegram?'Логин для отдельной учётной записи':'Логин'}<input name="login" ${telegram?'placeholder="Для владельца можно оставить пустым"':'required'} autocomplete="username"></label>
       <label class="wide">Пароль<input type="password" name="password" required autocomplete="current-password"></label>
-      <p class="wide error" role="alert">${esc(problem)}</p><button class="button primary">Войти</button></form></main>`;
+      <p class="wide error" role="alert">${esc(problem)}</p><button class="button primary">Войти ${icon('arrow-right')}</button></form>`);
     paintIcons();
     const form=root.querySelector('[data-login]');
     form.onsubmit=async event=>{

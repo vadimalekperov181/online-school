@@ -11,7 +11,7 @@ export function bookingTable(booking,subject) {
   return `<dl class="booking-receipt"><div><dt>Преподаватель</dt><dd>${esc(booking.teacher)}</dd></div><div><dt>Предмет</dt><dd>${esc(subject)}</dd></div><div><dt>Дата и время</dt><dd>${slotDate.format(booking.at)} мск</dd></div><div><dt>Длительность</dt><dd>${booking.minutes} минут</dd></div></dl>`;
 }
 
-export function openBooking(dialog,catalog,{live,plan,program,subject,grade,handoff,embedded = false}) {
+export function openBooking(dialog,catalog,{live,plan,program,subject,grade,handoff,embedded = false,onProgress}) {
   const campaign = new URLSearchParams(location.search).get('from') || (embedded ? 'app' : 'website');
   const hint = catalog.programs.find(item => item.id === program);
   const hintGrade = [8,9,10,11].includes(Number(grade)) ? Number(grade) : undefined;
@@ -30,14 +30,15 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
 
   function draw(focus = true) {
     const view = renderJourney(state,resources());
+    const question=pending && state.step==='slot' ? 'Проверяем свободное время…' : view.text;
     dialog.innerHTML = `<div class="chat">
-      <header class="chat-header"><span class="chat-avatar"><img src="${asset('tiger-mark.webp')}" width="46" height="46" alt=""></span><div><h2 id="dialog-title">Пробный урок</h2><p>Запись в школу${hintGrade ? ' · '+hintGrade+' класс' : ''}</p></div>${embedded ? '' : `<button class="icon-button" data-close aria-label="Закрыть">${icon('x')}</button>`}</header>
+      ${embedded ? '' : `<header class="chat-header"><span class="chat-avatar"><img src="${asset('tiger-mark.webp')}" width="46" height="46" alt=""></span><div><h2 id="dialog-title">Пробный урок</h2><p>Запись в школу</p></div><button class="icon-button" data-close aria-label="Закрыть">${icon('x')}</button></header>`}
       <div class="chat-body">
-        ${stages[state.step] ? `<p class="chat-stage">${esc(stages[state.step])}</p>` : ''}
-        <p class="bubble" tabindex="-1">${esc(view.text)}</p>
+        ${stages[state.step] && !embedded ? `<p class="chat-stage">${esc(stages[state.step])}</p>` : ''}
+        <p class="bubble" tabindex="-1">${esc(question)}</p>
         ${bookingTable(state.booking,state.subject)}
         ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}
-        <div class="chat-actions">${view.buttons.map(button => `<button class="button ${button.action === 'home' ? 'outline chat-home' : 'chat-choice'}" data-action="${esc(button.action)}" ${pending ? 'disabled' : ''}>${esc(button.label)}</button>`).join('')}</div>
+        <div class="chat-actions">${view.buttons.filter(button=>!embedded || button.action!=='home' || !['role','grade','program','subject'].includes(state.step)).map(button => `<button class="button ${button.action === 'home' ? 'outline chat-home' : 'chat-choice'}" data-action="${esc(button.action)}" ${pending ? 'disabled' : ''}>${esc(button.label)}</button>`).join('')}</div>
         ${view.contact ? `<form class="chat-contact"><label>Телефон или Telegram<input name="contact" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="+7 900 000-00-00 или @username"></label><button class="button primary" ${pending ? 'disabled' : ''}>Отправить заявку ${icon('send')}</button></form>` : ''}
         ${view.shareUrl ? `<a class="button outline" href="https://t.me/share/url?url=${encodeURIComponent(view.shareUrl)}" target="_blank" rel="noopener">Поделиться в Telegram ${icon('send')}</a>` : ''}
         ${state.step==='consent' && catalog.privacyUrl ? `<a class="button text-button" href="${esc(catalog.privacyUrl)}" target="_blank" rel="noopener noreferrer">Как используется контакт ${icon('arrow-up-right')}</a>` : ''}
@@ -46,12 +47,13 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
       </div>
     </div>`;
     paintIcons();
+    onProgress?.(state.step);
     if (focus) dialog.querySelector('.bubble').focus();
   }
 
   async function loadSlots() {
     if (!live) return;
-    try { slots = await request('slots?program='+encodeURIComponent(state.program)); }
+    try { slots = await request('slots?program='+encodeURIComponent(state.program),undefined,undefined,catalog.backend); }
     catch { slots=[];error='Расписание пока недоступно. Можно оставить заявку на подбор.'; }
   }
 
@@ -64,7 +66,7 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
     error = '';
     if (back) state=history.pop() ?? state;
     else {
-      const next = changeJourney(state,action,resources());
+      const next = embedded && action==='home' ? { ...initial,step:'role',hintGrade,plan } : changeJourney(state,action,resources());
       if (action === 'home') history.length=0;
       else if (next !== state) history.push(state);
       state=next;
@@ -86,7 +88,7 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
     pending=true;
     if (submit) submit.disabled=true;
     try {
-      const result = await request('trial',{...state,contact});
+      const result = await request('trial',{...state,contact},undefined,catalog.backend);
       try { localStorage.setItem(receiptStorageKey,state.requestKey); } catch { /* The current receipt remains visible. */ }
       state={...state,step:'done',lead:result.id,booking:result.booking};
       error='';

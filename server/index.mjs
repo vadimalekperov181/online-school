@@ -19,6 +19,7 @@ const appUrl = configuredApp?.protocol === 'https:' ? configuredApp.href :
   publicOrigin.startsWith('https:') ? new URL('/app.html',publicOrigin).href : '';
 const staffUrl=publicOrigin.startsWith('https:') ? new URL('/crm.html?from=telegram',publicOrigin).href : '';
 const siteOrigin=URL.parse(env.SITE_ORIGIN ?? '')?.origin;
+const publicRoutes=new Set(['/api/public','/api/slots','/api/trial','/api/booking/status']);
 const accepting = Boolean(privacyUrl);
 const store = openStore(env.DB_PATH || './data/school.sqlite');
 const sessions = new Map();
@@ -43,8 +44,9 @@ function throttle(req, key, max) {
   if (++bucket.count > max) throw new InputError('Слишком много попыток. Попробуйте через минуту.',429);
 }
 
-async function json(req) {
-  if (!allowedOrigins.has(req.headers.origin) || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) throw new InputError('Недопустимый источник запроса.',403);
+async function json(req,publicRequest=false) {
+  const allowed=allowedOrigins.has(req.headers.origin) || (publicRequest && siteOrigin && req.headers.origin===siteOrigin);
+  if (!allowed || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) throw new InputError('Недопустимый источник запроса.',403);
   let bytes = 0;
   const chunks = [];
   for await (const chunk of req) {
@@ -69,22 +71,29 @@ const cookie = (key,age,origin) => 'school_session='+key+'; Path=/; HttpOnly; Sa
 async function api(req,res,url) {
   const {pathname,searchParams} = url;
   const isPost = req.method === 'POST';
-  if (req.method === 'GET') {
-    if (pathname === '/api/public') {
-      if (siteOrigin && req.headers.origin===siteOrigin) res.setHeader('Access-Control-Allow-Origin',siteOrigin);
-      res.setHeader('Vary','Origin');
-      return reply(res,200,{...store.catalog(),accepting,privacyUrl,botName});
+  if (publicRoutes.has(pathname)) {
+    res.setHeader('Vary','Origin');
+    if (siteOrigin && req.headers.origin===siteOrigin) {
+      res.setHeader('Access-Control-Allow-Origin',siteOrigin);
+      if (req.method==='OPTIONS') {
+        res.writeHead(204,{'Access-Control-Allow-Methods':'GET, POST','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'300'});
+        res.end();
+        return;
+      }
     }
+  }
+  if (req.method === 'GET') {
+    if (pathname === '/api/public') return reply(res,200,{...store.catalog(),accepting,privacyUrl,botName});
     if (pathname === '/api/slots') return reply(res,200,store.availableSlots(searchParams.get('program') ?? ''));
   }
   if (isPost && pathname === '/api/trial') {
     if (!accepting) throw new InputError('Школа пока не открыла приём заявок.',503);
     throttle(req,'trial',15);
-    return reply(res,200,store.submit(await json(req),'web',{notify:true}));
+    return reply(res,200,store.submit(await json(req,true),'web',{notify:true}));
   }
   if (isPost && pathname === '/api/booking/status') {
     throttle(req,'receipt',30);
-    const {key}=await json(req);
+    const {key}=await json(req,true);
     const receipt=store.receiptForKey(key);
     if (!receipt) throw new InputError('Запись не найдена.',404);
     return reply(res,200,receipt);
