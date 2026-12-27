@@ -292,7 +292,7 @@ test('Telegram form saves full details, reserves a slot and notifies only assign
   store.close();
 });
 
-test('requested time stays pending and the recording demo never inserts a working lead',async()=>{
+test('requested time stays pending and old sample forms cannot create working leads',async()=>{
   const store=openStore(':memory:');
   const sent=[];
   const bot=createBot(store,async(method,body)=>{if(method==='sendMessage') sent.push(body);},{
@@ -302,12 +302,11 @@ test('requested time stays pending and the recording demo never inserts a workin
   const read=fields=>bot.handle({message:{chat:{type:'private',id:from},from:{id:from},...fields}});
   const save=body=>read({web_app_data:{data:JSON.stringify(body)}});
   const key=()=>new URL(sent.at(-1).reply_markup.keyboard[0][0].web_app.url).searchParams.get('form');
-  await read({text:'/show'});
   const requestedAt=Date.now()+86400000;
-  const form={...adult,kind:'trial',requestKey:key(),requestedAt,fullName:'Алексеева Мария Игоревна',contact:'+7 900 000-00-00'};
+  const form={...adult,kind:'trial',requestKey:randomUUID(),requestedAt,fullName:'Алексеева Мария Игоревна',contact:'+7 900 000-00-00'};
+  store.saveConversation(String(from),{form:{requestKey:form.requestKey,source:'app',demo:true}});
   await save(form);
-  assert.match(sent.at(-1).text,/Учебное уведомление/);
-  assert.match(sent.at(-1).reply_markup.inline_keyboard[0][0].web_app.url,/show=tables/);
+  assert.match(sent.at(-1).text,/форма устарела/);
   assert.equal(store.office(admin).leads.length,0);
   assert.equal(store.notifications().length,0);
   await read({text:'/form'});

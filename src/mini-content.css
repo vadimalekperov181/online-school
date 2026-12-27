@@ -1,5 +1,12 @@
 .mini-layout { padding-bottom:14px; }
 .mini-layout .mini-hero { height:100%; min-height:310px; }
+.mini-layout .mini-hero-copy { width:65%; }
+.mini-layout .mini-hero h1 span { line-height:1; }
+.mini-ask { background:#ffffff20; border-color:#ffffff80; color:#fff; }
+.mini-ask:hover { background:#ffffff37; color:#fff; }
+.mini-booking-head { margin-bottom:11px; }
+.mini-booking-head h2 { font-size:clamp(1.18rem,2.65vw,1.75rem); margin:0 0 3px; }
+.mini-booking-head p { font-size:.88rem; color:var(--muted); }
 .mini-jump {
   display:flex; flex-wrap:wrap; gap:7px; padding-block:5px 16px;
 }
@@ -62,7 +69,7 @@
 .shtrikh-copy :focus-visible,.mini-end :focus-visible { outline-color:#fff; }
 
 .mini-progress-list,.mini-card-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
-.mini-progress-list { list-style:none; margin:0 0 16px; padding:0; }
+.mini-progress-list { list-style:none; margin:0; padding:0; }
 .mini-progress-list li,.mini-card,.mini-teacher-note {
   color:var(--ink); border:1px solid var(--ink); border-radius:15px; padding:15px; background:var(--sheet);
 }
@@ -74,15 +81,6 @@
 .mini-progress-list li:nth-child(2) span { background:var(--orange); }
 .mini-progress-list li:nth-child(3) span { background:var(--lime); }
 .mini-progress-list h3+p,.mini-card h3+p,.mini-teacher-note h3+p { margin-top:5px; }
-.mini-outcome-example {
-  display:grid; grid-template-columns:minmax(0,.82fr) minmax(290px,1fr); align-items:center; gap:12px;
-  border:1px dashed var(--ink); background:var(--season-light); border-radius:15px; padding:clamp(12px,2.3vw,20px);
-}
-.mini-outcome-example dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0; }
-.mini-outcome-example dl div { display:flex; flex-direction:column-reverse; gap:5px; align-items:start; }
-.mini-outcome-example dt { font-weight:780; }
-.mini-outcome-example dd { font:400 clamp(1.6rem,4vw,2.6rem)/1.08 var(--display); margin:0; color:var(--season-ink); }
-.mini-outcome-example > p { grid-column:1/-1; }
 
 .mini-card-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); }
 .mini-card-top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:7px; font-weight:850; }
@@ -133,7 +131,8 @@
   .shtrikh-notes { min-height:0; }
   .shtrikh-notes img { width:min(83%,310px); }
   .shtrikh-copy { padding:14px 17px 20px; }
-  .mini-outcome-example { grid-template-columns:1fr; }
+  .mini-app-help { gap:6px; }
+  .mini-app-help .button { padding-inline:9px; font-size:.85rem; }
   .mini-end img { width:50px; height:50px; }
   .mini-end-actions { margin-left:0; }
 }

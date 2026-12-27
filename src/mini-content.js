@@ -45,9 +45,6 @@ export function miniContent(catalog) {
         <li><span aria-hidden="true">${icon('book-open')}</span><div><h3>Во время занятий</h3><p>Возвращаемся к похожим задачам и проверяем, получается ли решать их без подсказок.</p></div></li>
         <li><span aria-hidden="true">${icon('clipboard-check')}</span><div><h3>Перед экзаменом</h3><p>Сравниваем пробные варианты и смотрим, какие типы заданий ещё стоит повторить.</p></div></li>
       </ol>
-      <aside class="mini-outcome-example" aria-labelledby="mini-example-title"><div><h3 id="mini-example-title">Пример отчёта онлайн-школы</h3><p>Условные данные для примера.</p></div><dl>
-        <div><dt>лет работы</dt><dd>5</dd></div><div><dt>выпускников за год</dt><dd>100</dd></div><div><dt>порог баллов ЕГЭ</dt><dd>75+</dd></div>
-      </dl><p>Если 64 из 100 выпускников набрали 75 баллов или больше, это 64% выпуска.</p></aside>
     </section>
 
     ${programs.length?`<section class="mini-section mini-programs" id="programs" aria-labelledby="mini-programs-title">

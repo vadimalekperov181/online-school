@@ -11,10 +11,15 @@ import { bookingTable,openBooking,receiptStorageKey } from './booking.js';
 import { seasonScenes,statuses } from '../shared/catalog.mjs';
 import { openAssistant } from './assistant-chat.js';
 import { miniContent,setupPractice } from './mini-content.js';
-import { attachTrialForm,demoTables } from './trial-form.js';
+import { attachTrialForm } from './trial-form.js';
 
 const root = document.querySelector('#school-app');
 const query = new URLSearchParams(location.search);
+if (query.has('show')) {
+  for (const key of ['show','form','windows','grade','program','subject','time']) query.delete(key);
+  const search=query.toString();
+  history.replaceState(null,'',location.pathname+(search?'?'+search:'')+location.hash);
+}
 const { live,catalog } = await loadCatalog();
 const { brand,programs,accepting,botName } = catalog;
 const telegram = window.Telegram?.WebApp;
@@ -30,11 +35,11 @@ document.title = 'Приложение · ' + brand.name;
 root.innerHTML = `<div class="learning-head" id="school-top"><header class="wrap site-header">${wordmark(brand,'#school-top')}<div class="mini-top-actions"><button class="button header-button" data-my-booking>${icon('calendar-days')} Моя запись</button></div></header></div>
   <div class="learning-layout mini-layout wrap">
     <div class="learning-intro">
-      <div class="mini-hero"><div class="mini-hero-copy"><p class="mini-trial-chip">${icon('clock')} 30 минут · бесплатно</p><h1>Пробный урок<span>и план занятий</span></h1><p data-season-message>${scene.mini}</p><div class="mini-app-help"><button class="button button-lime" data-assistant>${icon('message-circle')} Задать вопрос</button></div></div>
+      <div class="mini-hero"><div class="mini-hero-copy"><p class="mini-trial-chip">${icon('graduation-cap')} 8–11 классы</p><h1>ОГЭ, ЕГЭ<span>и школьные предметы</span></h1><p data-season-message>${scene.mini}</p><div class="mini-app-help"><a class="button button-lime" href="#booking">Записаться ${icon('arrow-right')}</a><button class="button mini-ask" data-assistant>${icon('message-circle')} Спросить Штриха</button></div></div>
         <div class="mini-art"><span aria-hidden="true">✷</span><img src="${asset('tiger-hero.webp')}" alt="" width="900" height="900" fetchpriority="high"></div></div>
     </div>
     <section class="learning-booking mini-journey" id="booking" aria-labelledby="booking-title">
-      <h2 id="booking-title" tabindex="-1">Маршрут к пробному</h2>
+      <div class="mini-booking-head"><h2 id="booking-title" tabindex="-1">Пробный урок</h2><p>Бесплатно · 30 минут онлайн</p></div>
       <div class="mini-map">
         <div class="mini-track" aria-hidden="true"></div>
         <ol aria-label="Этапы записи">${stops.map(([label,glyph])=>`<li data-route-stop><span class="mini-node">${icon(glyph)}</span><span>${label}</span></li>`).join('')}</ol>
@@ -143,4 +148,3 @@ receipt.addEventListener('click',event=>{
     telegram.openTelegramLink(link.href);
   }
 });
-if (query.get('show')==='tables') root.innerHTML=demoTables(catalog,query);

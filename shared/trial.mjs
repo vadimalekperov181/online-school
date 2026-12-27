@@ -17,6 +17,3 @@ export function preferredTime(date,time,now=Date.now()) {
   const at=Date.parse(date+'T'+time+':00+03:00');
   return at>now && at<=now+60*86400000 && schoolDate.format(at)===date ? at : null;
 }
-
-export const demoName='Алексеева Мария Игоревна';
-export const demoPhone='+7 900 000-00-00';
