@@ -38,7 +38,8 @@ export function createBot(store, api, settings) {
       }
       await send(chat,view.text,keyboard);
     }
-    store.saveConversation(chat,{...state,revision,form:store.loadConversation(chat)?.form});
+    const form=store.loadConversation(chat)?.form;
+    store.saveConversation(chat,{...state,revision,form:form?.demo?undefined:form});
   };
   const startTakingLesson = (source,selection) => ({
     step:'role',source,hintGrade:selection?.grade,hintProgram:selection?.program,hintSubject:selection?.subject
@@ -94,7 +95,7 @@ export function createBot(store, api, settings) {
       return;
     }
     if (/^\/(start|cancel)(?:@\w+)?(?:\s|$)/.test(text)) {
-      if (state?.step === 'contact') await send(chat,'Предыдущий шаг закрыт.',{remove_keyboard:true});
+      if (state.step==='contact' || state.form?.demo) await send(chat,'Открываю меню школы.',{remove_keyboard:true});
       const payload=text.startsWith('/cancel')?'':text.split(/\s+/)[1] ?? '';
       await display(chat,newJourney(payload,store.catalog()));
       return;

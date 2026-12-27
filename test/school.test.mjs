@@ -309,6 +309,9 @@ test('requested time stays pending and old sample forms cannot create working le
   assert.match(sent.at(-1).text,/форма устарела/);
   assert.equal(store.office(admin).leads.length,0);
   assert.equal(store.notifications().length,0);
+  await read({text:'/start'});
+  assert.equal(sent.at(-2).reply_markup.remove_keyboard,true);
+  assert.equal(store.loadConversation(String(from)).form,undefined);
   await read({text:'/form'});
   await save({...form,requestKey:key()});
   const lead=store.office(admin).leads[0];
