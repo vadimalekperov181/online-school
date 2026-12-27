@@ -4,6 +4,7 @@ import { advise } from '../shared/assistant.mjs';
 import { slotDate,statuses } from '../shared/catalog.mjs';
 import { InputError } from './store.mjs';
 import { createStaffDesk } from './telegram-staff.mjs';
+import { telegramTrial } from './telegram-trial.mjs';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
 
@@ -22,6 +23,7 @@ export function createBot(store, api, settings) {
   const { botName,privacyUrl,adminChat,enabled,appUrl,staffUrl } = settings;
   const send = (chat,text,reply_markup) => api('sendMessage',{chat_id:chat,text,reply_markup,link_preview_options:{is_disabled:true}});
   const staffDesk=createStaffDesk(store,api,send,staffUrl,settings.publishPages);
+  const trialForm=telegramTrial(store,send,settings);
   const inline = (buttons, revision) => ({inline_keyboard:buttons.map(({label,action}) => [{text:label,callback_data:revision+'|'+action}])});
   const options = state => ({catalog:store.catalog(),slots:store.availableSlots(state.program ?? ''),botName,privacyUrl,accepting:enabled,requestId:randomUUID()});
   const display = async (chat,state) => {
@@ -36,7 +38,7 @@ export function createBot(store, api, settings) {
       }
       await send(chat,view.text,keyboard);
     }
-    store.saveConversation(chat,{...state,revision});
+    store.saveConversation(chat,{...state,revision,form:store.loadConversation(chat)?.form});
   };
   const startTakingLesson = (source,selection) => ({
     step:'role',source,hintGrade:selection?.grade,hintProgram:selection?.program,hintSubject:selection?.subject
@@ -55,6 +57,7 @@ export function createBot(store, api, settings) {
     const message = callback?.message ?? update.message;
     if (message?.chat?.type !== 'private') return;
     const chat = String(message.chat.id);
+    if (!callback && await trialForm(chat,message)) return;
     if (await staffDesk(chat,message,callback)) return;
     const state = store.loadConversation(chat) ?? newJourney('',store.catalog());
     if (callback) {
@@ -85,7 +88,8 @@ export function createBot(store, api, settings) {
     if (text==='/my') {
       const recent=store.receiptForChat(chat);
       if (!recent) {await send(chat,'Ваших заявок в этом чате пока нет.');return;}
-      const schedule=recent.booking ? `\n${slotDate.format(recent.booking.at)} мск · ${recent.booking.minutes} минут\nПреподаватель: ${recent.booking.teacher}` : '';
+      const schedule=recent.booking ? `\n${slotDate.format(recent.booking.at)} мск · ${recent.booking.minutes} минут\nПреподаватель: ${recent.booking.teacher}` : recent.requestedAt ?
+        '\nЗапрошенное время: '+slotDate.format(recent.requestedAt)+' мск' : '';
       await send(chat,`Заявка №${recent.id}\n${recent.subject} · ${statuses[recent.status]}${schedule}`);
       return;
     }
@@ -138,10 +142,23 @@ export function createBot(store, api, settings) {
 
   async function notify() {
     const recipient=adminChat || store.adminTelegram();
-    if (!recipient) return;
-    for (const job of store.notifications()) {
-      await send(recipient,`Новая заявка №${job.id}\n${job.grade} класс · ${job.subject}\n${job.program_title}`);
+    if (recipient) for (const job of store.notifications()) {
+      const at=job.at ?? job.requested_at;
+      const time=at ? '\n'+(job.at?'Назначено: ':'Запрошено: ')+slotDate.format(at)+' мск' : '';
+      const buttons=recipient===store.adminTelegram()?{inline_keyboard:[[{text:'Открыть заявку',callback_data:'staff:lead:'+job.id}]]}:undefined;
+      await send(recipient,`Новая заявка №${job.id}\n${job.grade} класс · ${job.subject}${time}`,buttons);
       store.clearNotification(job.id);
+    }
+    for (const job of store.lessonNotifications()) {
+      try {
+        await send(job.telegram_id,`В расписании новый пробный урок\n${job.grade} класс · ${job.subject}\n${slotDate.format(job.at)} мск`,{
+          inline_keyboard:[[{text:'Открыть урок',callback_data:'staff:lead:'+job.id}]]
+        });
+      } catch (error) {
+        if (!/^Telegram sendMessage HTTP (400|403)$/.test(error.message)) throw error;
+        if (error.message.endsWith('400')) continue;
+      }
+      store.clearLessonNotification(job.id,job.slot);
     }
   }
   return {handle,notify};
@@ -152,7 +169,7 @@ export async function pollTelegram(store, env, settings) {
   const me = await api('getMe');
   const webhook = await api('getWebhookInfo');
   if (webhook.url) throw new Error('Этот бот уже подключён к webhook. Для проекта нужен отдельный бот.');
-  await api('setMyCommands',{commands:[{command:'start',description:'Открыть меню'},{command:'trial',description:'Записаться на пробный урок'},{command:'programs',description:'Программы по классам'},{command:'prices',description:'Стоимость занятий'},{command:'my',description:'Моя запись'},{command:'help',description:'Помощь'}]});
+  await api('setMyCommands',{commands:[{command:'start',description:'Открыть меню'},{command:'form',description:'Открыть анкету пробного урока'},{command:'trial',description:'Подобрать предмет в чате'},{command:'programs',description:'Программы по классам'},{command:'prices',description:'Стоимость занятий'},{command:'my',description:'Моя запись'},{command:'help',description:'Помощь'}]});
   if (settings.appUrl) await api('setChatMenuButton',{menu_button:{type:'web_app',text:'Приложение',web_app:{url:settings.appUrl}}});
   const bot = createBot(store,api,{...settings,botName:me.username,adminChat:env.TELEGRAM_ADMIN_CHAT_ID});
   settings.onReady(me.username);

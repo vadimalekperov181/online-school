@@ -250,3 +250,78 @@ test('assistant keeps role and subject across messages, without treating age as 
   assert.equal(changeJourney(started,'student',{catalog}).step,'share');
   store.close();
 });
+
+test('Telegram form saves full details, reserves a slot and notifies only assigned staff',async()=>{
+  const store=openStore(':memory:');
+  store.setUser({...admin,password:'local-fixture-admin',telegramId:'181'});
+  store.setUser({...teacher,password:'local-fixture-teacher',telegramId:'182'});
+  store.saveTeacher(admin,{login:'other',name:'Другой преподаватель',subjects:'Математика',password:'local-fixture-other',telegramId:'183',create:true});
+  const at=Date.now()+86400000;
+  store.saveSlot(admin,{teacher:teacher.login,program:'oge',at});
+  const [slot]=store.availableSlots('oge');
+  const sent=[];
+  const bot=createBot(store,async(method,body)=>{if(method==='sendMessage') sent.push(body);},{
+    enabled:true,appUrl:'https://example.test/app.html',botName:'sample_school_bot'
+  });
+  const read=(id,fields)=>bot.handle({message:{chat:{type:'private',id},from:{id},...fields}});
+  await read(100,{text:'/start f9_oge_0_app'});
+  const url=new URL(sent.at(-1).reply_markup.keyboard[0][0].web_app.url);
+  assert.deepEqual(JSON.parse(url.searchParams.get('windows')),[['oge',slot.id,at]]);
+  assert.equal(url.searchParams.get('grade'),'9');
+  const fields={...adult,kind:'trial',requestKey:url.searchParams.get('form'),fullName:'Алексеева Мария Игоревна',contact:'8 (900) 000-00-00',slot:slot.id};
+  const sendForm=(id,body)=>read(id,{web_app_data:{data:JSON.stringify(body)}});
+  await sendForm(101,fields);
+  await sendForm(100,{...fields,fullName:'42'});
+  assert.equal(store.office(admin).leads.length,0);
+  await sendForm(100,fields);
+  await sendForm(100,fields);
+  const [lead]=store.office(admin).leads;
+  assert.equal(store.office(admin).leads.length,1);
+  assert.equal(lead.full_name,fields.fullName);
+  assert.equal(lead.contact,'+79000000000');
+  assert.equal(lead.source,'app');
+  assert.equal(store.office(teacher).leads[0].full_name,fields.fullName);
+  assert.equal(store.office(teacher).leads[0].contact,undefined);
+  assert.equal(store.office({login:'other',role:'teacher'}).leads.length,0);
+  const messages=sent.length;
+  await bot.notify();
+  await bot.notify();
+  assert.deepEqual(sent.slice(messages).map(item=>item.chat_id),['181','182']);
+  assert.match(sent.at(-1).text,/новый пробный урок/);
+  assert.doesNotMatch(sent.at(-1).text,/79000000000/);
+  store.close();
+});
+
+test('requested time stays pending and the recording demo never inserts a working lead',async()=>{
+  const store=openStore(':memory:');
+  const sent=[];
+  const bot=createBot(store,async(method,body)=>{if(method==='sendMessage') sent.push(body);},{
+    enabled:true,appUrl:'https://example.test/app.html',botName:'sample_school_bot'
+  });
+  const from=100;
+  const read=fields=>bot.handle({message:{chat:{type:'private',id:from},from:{id:from},...fields}});
+  const save=body=>read({web_app_data:{data:JSON.stringify(body)}});
+  const key=()=>new URL(sent.at(-1).reply_markup.keyboard[0][0].web_app.url).searchParams.get('form');
+  await read({text:'/show'});
+  const requestedAt=Date.now()+86400000;
+  const form={...adult,kind:'trial',requestKey:key(),requestedAt,fullName:'Алексеева Мария Игоревна',contact:'+7 900 000-00-00'};
+  await save(form);
+  assert.match(sent.at(-1).text,/Учебное уведомление/);
+  assert.match(sent.at(-1).reply_markup.inline_keyboard[0][0].web_app.url,/show=tables/);
+  assert.equal(store.office(admin).leads.length,0);
+  assert.equal(store.notifications().length,0);
+  await read({text:'/form'});
+  await save({...form,requestKey:key()});
+  const lead=store.office(admin).leads[0];
+  assert.equal(lead.requested_at,requestedAt);
+  assert.equal(lead.slot,null);
+  assert.equal(store.receiptForChat('100').status,'new');
+  assert.equal(store.receiptForChat('100').requestedAt,requestedAt);
+  store.setUser({...teacher,password:'local-fixture-teacher',telegramId:'182'});
+  store.saveSlot(admin,{teacher:teacher.login,program:'oge',at:requestedAt});
+  store.setLead(admin,lead.id,{status:'booked',slot:store.availableSlots('oge')[0].id});
+  await bot.notify();
+  assert.match(sent.at(-1).text,/новый пробный урок/);
+  assert.equal(sent.at(-1).chat_id,'182');
+  store.close();
+});

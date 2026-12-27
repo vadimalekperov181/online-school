@@ -92,8 +92,10 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
     ]);
     if (section==='lead' && lead) {
       const lesson=data.slots.find(item=>item.id===lead.slot);
-      const info=[`Заявка №${lead.id}`,`${lead.subject}, ${lead.grade} класс`,statuses[lead.status],lesson ? atLabel(lesson.at)+' · '+lesson.teacher_name : 'Время пока не назначено.'];
-      return reply(chat,info.join('\n'),[
+      const info=[`Заявка №${lead.id}`,lead.full_name,`${lead.subject}, ${lead.grade} класс`,statuses[lead.status],
+        lesson ? atLabel(lesson.at)+' · '+lesson.teacher_name : lead.requested_at ? 'Запрошено: '+atLabel(lead.requested_at) : 'Время пока не назначено.'];
+      if (admin) info.push('Телефон: '+lead.contact);
+      return reply(chat,info.filter(Boolean).join('\n'),[
         ...(admin ? [staffButton('Назначить время','times:'+id)] : []),
         ...(lesson ? [staffButton('Отметить пробный проведённым','attended:'+id)] : []),back
       ]);

@@ -4,17 +4,22 @@ import './school-design.css';
 import './mini-design.css';
 import './season-design.css';
 import './mini-content.css';
+import './trial-form.css';
 import { applyTheme,asset,esc,icon,paintIcons,request,wordmark } from './ui.js';
 import { loadCatalog } from './public-catalog.js';
 import { bookingTable,openBooking,receiptStorageKey } from './booking.js';
 import { seasonScenes,statuses } from '../shared/catalog.mjs';
 import { openAssistant } from './assistant-chat.js';
 import { miniContent,setupPractice } from './mini-content.js';
+import { attachTrialForm,demoTables } from './trial-form.js';
 
 const root = document.querySelector('#school-app');
 const query = new URLSearchParams(location.search);
 const { live,catalog } = await loadCatalog();
 const { brand,programs,accepting,botName } = catalog;
+const telegram = window.Telegram?.WebApp;
+const liveBooking=Boolean((live || catalog.backend) && accepting);
+const fullForm=query.has('form') || liveBooking;
 const grades = [8,9,10,11].filter(grade=>programs.some(program=>program.grades.includes(grade)));
 let grade = grades.includes(Number(query.get('grade'))) ? Number(query.get('grade')) : null;
 const stops=[['Класс','graduation-cap'],['Предмет','book-open'],['Время','clock'],['Запись','clipboard-check']];
@@ -34,7 +39,7 @@ root.innerHTML = `<div class="learning-head" id="school-top"><header class="wrap
         <div class="mini-track" aria-hidden="true"></div>
         <ol aria-label="Этапы записи">${stops.map(([label,glyph])=>`<li data-route-stop><span class="mini-node">${icon(glyph)}</span><span>${label}</span></li>`).join('')}</ol>
       </div>
-      <div class="learning-grades" role="group" aria-label="Класс">${grades.map(value=>`<button class="button" data-grade="${value}" aria-pressed="${value === grade}"><strong>${value}</strong><span>класс</span></button>`).join('')}</div>
+      ${fullForm?'':`<div class="learning-grades" role="group" aria-label="Класс">${grades.map(value=>`<button class="button" data-grade="${value}" aria-pressed="${value === grade}"><strong>${value}</strong><span>класс</span></button>`).join('')}</div>`}
       <div id="app-wizard"></div>
     </section>
   </div>
@@ -50,7 +55,8 @@ const receipt = root.querySelector('.mini-receipt');
 const helper = root.querySelector('.question-dialog');
 const bookingTitle = root.querySelector('#booking-title');
 function refreshTheme() {
-  root.querySelector('[data-season-message]').textContent=seasonScenes[applyTheme(brand).key].mini;
+  const message=root.querySelector('[data-season-message]');
+  if (message) message.textContent=seasonScenes[applyTheme(brand).key].mini;
 }
 window.setInterval(refreshTheme,60000);
 document.addEventListener('visibilitychange',refreshTheme);
@@ -65,12 +71,12 @@ function showProgress(stage) {
   });
 }
 
+const trialForm=fullForm ? attachTrialForm(wizard,catalog,{query,telegram,live:liveBooking,onProgress:showProgress}) : null;
 function drawWizard() {
-  openBooking(wizard,catalog,{embedded:true,live:Boolean((live || catalog.backend) && accepting),grade,program:query.get('program'),subject:query.has('subject') ? query.get('subject') : undefined,plan:query.get('plan'),handoff:query.get('parent'),onProgress:showProgress});
+  openBooking(wizard,catalog,{embedded:true,live:liveBooking,grade,program:query.get('program'),subject:query.has('subject') ? query.get('subject') : undefined,plan:query.get('plan'),handoff:query.get('parent'),onProgress:showProgress});
 }
-drawWizard();
-const telegram = window.Telegram?.WebApp;
-if (telegram?.initData) {
+if (!fullForm) drawWizard();
+if (telegram?.platform && telegram.platform!=='unknown') {
   telegram.ready();
   telegram.expand?.();
 }
@@ -84,7 +90,8 @@ function chooseTrial({grade:nextGrade,program,subject}={}) {
   if (Number.isInteger(subject) && subject>=0) query.set('subject',subject);
   history.replaceState(null,'','?'+query.toString());
   for (const control of root.querySelectorAll('[data-grade]')) control.setAttribute('aria-pressed',String(Number(control.dataset.grade)===grade));
-  drawWizard();
+  if (trialForm) trialForm.select({grade,program,subject});
+  else drawWizard();
 }
 
 function focusBooking() {
@@ -136,3 +143,4 @@ receipt.addEventListener('click',event=>{
     telegram.openTelegramLink(link.href);
   }
 });
+if (query.get('show')==='tables') root.innerHTML=demoTables(catalog,query);

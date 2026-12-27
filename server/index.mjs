@@ -92,7 +92,8 @@ async function api(req,res,url) {
   if (isPost && pathname === '/api/trial') {
     if (!accepting) throw new InputError('Школа пока не открыла приём заявок.',503);
     throttle(req,'trial',15);
-    return reply(res,200,store.submit(await json(req,true),'web',{notify:true}));
+    const entry=await json(req,true);
+    return reply(res,200,store.submit(entry,'web',{notify:true,requireIdentity:entry.form===true}));
   }
   if (isPost && pathname === '/api/booking/status') {
     throttle(req,'receipt',30);
