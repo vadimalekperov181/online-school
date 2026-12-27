@@ -72,8 +72,11 @@ export function attachTrialForm(container,catalog,{query,telegram,live,onProgres
     const key=container.querySelector('[name="subjectKey"]').value;
     const program=key.split(':')[0];
     if (live && program && !demo) {
-      try { available=(await request('slots?program='+encodeURIComponent(program),undefined,undefined,catalog.backend)).map(item=>[program,item.id,item.at]); }
-      catch { available=[]; }
+      let found=[];
+      try { found=await request('slots?program='+encodeURIComponent(program),undefined,undefined,catalog.backend); }
+      catch { /* The family can request a time instead. */ }
+      if (sequence!==loadId) return;
+      available=found.map(item=>[program,item.id,item.at]);
     }
     if (sequence!==loadId || !container.querySelector('[name="slot"]')) return;
     const select=container.querySelector('[name="slot"]');
@@ -182,7 +185,7 @@ export function demoTables(catalog,query) {
   const at=Number(query.get('time'));
   if (!subject || !Number.isSafeInteger(at) || at<=0 || at>Date.now()+7*86400000) return '<p>Откройте таблицы из учебного уведомления в Telegram.</p>';
   const row=[demoName,`${subject} · ${grade} класс`,when(at)];
-  const table=(title,headers,values)=>`<section class="mini-section trial-demo-table"><h2>${title}</h2><div class="trial-table-scroll" tabindex="0" role="region" aria-label="${title}"><table><thead><tr>${headers.map(value=>`<th scope="col">${value}</th>`).join('')}</tr></thead><tbody><tr>${values.map(value=>`<td>${esc(value)}</td>`).join('')}</tr></tbody></table></div></section>`;
+  const table=(title,headers,values)=>`<section class="mini-section trial-demo-table"><h2>${title}</h2><div class="trial-table-scroll" role="region" aria-label="${title}"><table role="table"><thead role="rowgroup"><tr role="row">${headers.map(value=>`<th scope="col" role="columnheader">${value}</th>`).join('')}</tr></thead><tbody role="rowgroup"><tr role="row">${values.map((value,index)=>`<td role="cell"><span class="trial-mobile-label" aria-hidden="true">${headers[index]}</span><span>${esc(value)}</span></td>`).join('')}</tr></tbody></table></div></section>`;
   return `<div class="wrap mini-story trial-demo-tables"><h1>Пробный урок в таблицах</h1><p>Учебная заявка №П-001</p>
     ${table('Администратор',['Ученик','Предмет','Время','Телефон','Статус'],[...row,demoPhone,'Пробный назначен'])}
     ${table('Преподаватель',['Ученик','Предмет','Начало','Статус'],[...row,'Пробный назначен'])}</div>`;
