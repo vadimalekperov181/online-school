@@ -1,4 +1,4 @@
-import { currentPromotions,money,planPrice,yearUnit } from './catalog.mjs';
+import { currentPromotions,features,money,planOffer,yearUnit } from './catalog.mjs';
 
 export const quickQuestions=['Подобрать программу для ребёнка','Подготовка к ОГЭ','Стоимость занятий','Что входит в пробный урок?'];
 
@@ -78,10 +78,17 @@ export function advise(message,catalog,previous={}) {
   if (pricing && trial) return reply('Пробный урок бесплатный и длится 30 минут. Преподаватель разберёт с учеником задачу и предложит план занятий.','trial',[], 'booking',selection);
   if (pricing) {
     const lines=catalog.plans.map(plan=>{
-      const price=planPrice(plan,promotions);
-      return `${plan.name} — ${money.format(price)} ₽ в месяц${price<plan.price?' по акции':''}. ${plan.description.replace(/[.!?]+$/,'')}.`;
+      const {price,promo}=planOffer(plan,promotions);
+      const included=features.filter((_,index)=>plan.features[index]);
+      return `${plan.name} — ${money.format(price)} ₽ ${promo?.firstMonth?'за первый месяц':'в месяц'}. ${plan.description.replace(/[.!?]+$/,'')}.`+
+        (included.length?` Включено ${included.map(item=>item.toLocaleLowerCase('ru')).join(', ')}.`:'')+
+        (promo?.firstMonth?` Со второго месяца ${money.format(plan.price)} ₽.`:'');
     });
     return reply(lines.join('\n')+'\nПервый урок бесплатный.','plans',['Записаться на пробный урок'], 'booking',selection);
+  }
+  if (/(?:^|\s)услуг|что (?:у вас есть|вы предлагаете)|какие занятия/.test(query)) {
+    const lines=catalog.programs.map(program=>`${program.title} (${program.level}) — ${program.subjects.join(', ')}.`);
+    return reply(lines.join('\n') || 'Школа обновляет список программ.','programs',['Сколько стоят занятия?','Записаться на пробный урок']);
   }
   if (/акци|скидк|промокод/.test(query)) return reply(promotions.length ? promotions.map(item=>item.title+' — '+item.description).join('\n') :
     'Сейчас в каталоге нет действующих скидок. Пробный урок бесплатный.','trial',[], 'booking',selection);

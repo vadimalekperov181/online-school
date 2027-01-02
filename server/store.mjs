@@ -110,6 +110,7 @@ export function openStore(path) {
     return {
       brand:config('brand',defaultBrand),programs:activePrograms(),plans:config('plans',plans),
       promotions:scheduled ? promotions.filter(promo=>promo.active) : currentPromotions(promotions),
+      trialDiscount:config('learning-automation',{}).trialDiscount ?? 0,
       teachers:allTeachers().filter(person=>person.public_profile).map(person=>({name:person.name,subjects:person.subjects,bio:person.bio,experienceYears:person.experience_years}))
     };
   };
@@ -377,7 +378,10 @@ export function openStore(path) {
       run('DELETE FROM conversations WHERE changed<=?',Date.now()-86400000);
       run('INSERT INTO conversations VALUES (?,?,?) ON CONFLICT(chat) DO UPDATE SET payload=excluded.payload,changed=excluded.changed',chat,JSON.stringify(data),Date.now());
     },
-    notifications: () => list('SELECT leads.id,program_title,leads.subject,grade,requested_at,qualification,slots.at FROM notifications JOIN leads ON leads.id=notifications.lead LEFT JOIN slots ON slots.id=leads.slot LIMIT 10'),
+    notifications: () => list(`SELECT leads.id,program_title,leads.subject,grade,requested_at,qualification,slots.at,
+      learning_plan_requests.plan AS requested_plan,learning_plan_requests.price AS quoted_price,learning_plan_requests.first_month
+      FROM notifications JOIN leads ON leads.id=notifications.lead LEFT JOIN slots ON slots.id=leads.slot
+      LEFT JOIN learning_plan_requests ON learning_plan_requests.lead=leads.id LIMIT 10`),
     clearNotification: id => run('DELETE FROM notifications WHERE lead=?',id),
     lessonNotifications: () => list(`SELECT leads.id,slots.id AS slot,leads.subject,grade,slots.at,staff_profiles.telegram_id
       FROM lesson_notifications AS pending JOIN leads ON leads.id=pending.lead AND leads.slot=pending.slot

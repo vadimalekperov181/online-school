@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { changeJourney, newJourney, renderJourney } from '../shared/journey.mjs';
 import { advise } from '../shared/assistant.mjs';
-import { slotDate,statuses } from '../shared/catalog.mjs';
+import { money,slotDate,statuses } from '../shared/catalog.mjs';
 import { InputError } from './store.mjs';
 import { createStaffDesk } from './telegram-staff.mjs';
 import { telegramTrial } from './telegram-trial.mjs';
@@ -63,6 +63,7 @@ export function createBot(store, api, settings) {
     if (!callback && await trialForm(chat,message)) return;
     if (await offers.handle(chat,message,callback)) return;
     if (await staffDesk(chat,message,callback)) return;
+    if (!callback && message.text?.trim() && (!message.text.trim().startsWith('/') || message.text.trim()==='/prices')) store.learning.noteReply(chat);
     const state = store.loadConversation(chat) ?? newJourney('',store.catalog());
     if (!callback && /^\/start(?:@\w+)?$/.test(message.text?.trim() ?? '') && state.form?.demo) {
       await send(chat,'Открываю меню школы.',{remove_keyboard:true});
@@ -161,7 +162,10 @@ export function createBot(store, api, settings) {
       const qualification=JSON.parse(job.qualification ?? '{}');
       const preferences=[quizLevel[qualification.level],quizTime[qualification.time],quizChannel[qualification.channel]].filter(Boolean).join(' · ');
       const buttons=recipient===store.adminTelegram()?{inline_keyboard:[[{text:'Открыть заявку',callback_data:'staff:lead:'+job.id}]]}:undefined;
-      await send(recipient,`Новая заявка №${job.id}\n${job.grade} класс · ${job.subject}${time}${preferences?'\n'+preferences:''}`,buttons);
+      const plan=job.requested_plan && store.catalog().plans.find(item=>item.id===job.requested_plan);
+      const message=plan?`Выбран тариф · заявка №${job.id}\n${job.subject} · ${plan.name}\n${money.format(job.quoted_price)} ₽ ${job.first_month?'за первый месяц':'в месяц'}`:
+        `Новая заявка №${job.id}\n${job.grade} класс · ${job.subject}${time}${preferences?'\n'+preferences:''}`;
+      await send(recipient,message,buttons);
       store.clearNotification(job.id);
     }
     for (const job of store.lessonNotifications()) {

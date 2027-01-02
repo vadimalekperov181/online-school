@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { money,offerSummary,planOffer,schoolDate,schoolTime,slotDate,sources,statuses } from '../shared/catalog.mjs';
+import { features,money,planOffer,schoolDate,schoolTime,slotDate,sources,statuses,trialPlanOffer } from '../shared/catalog.mjs';
 import { familyPhone,fullName } from '../shared/trial.mjs';
 import { eligibleOptions,quizChannel,quizLevel,quizSteps,quizSummary,quizTime,slotPreference,subjectEntry } from '../shared/qualification.mjs';
 import { learnerStages } from '../shared/student-labels.mjs';
@@ -158,7 +158,7 @@ export function chatSchool(store,api,{botName,appUrl,privacyUrl,enabled}) {
         'telegram',{chat,notify:true,requireIdentity:true,allowPreference:true,qualification});
         const date=result.booking?when(result.booking.at)+' · '+result.booking.teacher:'Школа свяжется с вами и предложит время.';
         return show(chat,{page:'saved',source:state.source},`<b>${replyWithStatus(form.role,'Заявка №'+result.id+' принята')}</b>\n\n${esc(form.subject)} · ${form.grade} класс\n${esc(date)}`,[
-          [study],[menu]
+          [study,b('Получать предложения',{callback_data:'promo:menu'})],[menu]
         ],callback);
       } catch (error) {
         if (!(error instanceof InputError)) throw error;
@@ -226,6 +226,49 @@ export function chatSchool(store,api,{botName,appUrl,privacyUrl,enabled}) {
       b(slot.kind==='trial'?'Перенести':'Не смогу',`r-${lead}-${slot.id}-no`)];
   }
 
+  async function showPrices(chat,state,callback=null,planId='') {
+    const current=catalog();
+    const candidates=store.learning.planCandidates(chat,state.lead ?? null);
+    const candidate=candidates.length===1 ? candidates[0] : null;
+    const discount=store.learning.trialDiscount();
+    const quote=plan=>candidate ? trialPlanOffer(plan,current.promotions,discount) : planOffer(plan,current.promotions);
+    const plan=current.plans.find(item=>item.id===planId);
+    const shown=plan?[plan]:current.plans;
+    const copy=shown.map(item=>{
+      const {price,promo}=quote(item);
+      const afterTrial=trialPlanOffer(item,current.promotions,discount);
+      const term=promo?.firstMonth?'за первый месяц':'в месяц';
+      const includes=features.filter((_,index)=>item.features[index]);
+      return `<b>${esc(item.name)} · ${money.format(price)} ₽ ${term}</b>\n${esc(item.description)}`+
+        (includes.length?'\n'+includes.map(feature=>'• '+esc(feature)).join('\n'):'')+
+        (promo?.firstMonth?`\nДалее ${money.format(item.price)} ₽ в месяц.`:'')+
+        (!candidate && afterTrial.promo?.trial && afterTrial.price<price?
+          `\nПосле пробного — ${money.format(afterTrial.price)} ₽ за первый месяц.`:'');
+    }).join('\n\n');
+    const subtitle=candidate?`Для заявки по предмету «${esc(candidate.subject)}».`:'Пробный урок бесплатный. Выберите тариф, чтобы посмотреть детали.';
+    const rows=plan?[[b(candidates.length?'Передать выбор школе':'Записаться на пробный','chooseplan-'+plan.id,'success')],[b('Все тарифы','prices'),menu]]:
+      [...current.plans.map(item=>[b(item.name,'pickplan-'+item.id)]),[b('Программы','programs'),b('Как проходит пробный','format')],[b('Акции и подписка',{callback_data:'promo:menu'}),menu]];
+    return show(chat,{...state,page:'prices',lead:candidate?.id ?? state.lead,plan:plan?.id},`🧾 <b>${plan?'О тарифе':'Тарифы школы'}</b>\n${subtitle}\n\n${copy || 'Школа обновляет тарифы.'}`,rows,callback);
+  }
+
+  async function choosePlan(chat,state,planId,callback) {
+    const current=catalog();
+    const plan=current.plans.find(item=>item.id===planId);
+    if (!plan) return showPrices(chat,state,callback);
+    const candidates=store.learning.planCandidates(chat,state.lead ?? null);
+    if (candidates.length>1) return show(chat,{...state,page:'prices',plan:plan.id},'Для какого ученика и предмета выбрать тариф?',[
+      ...candidates.map(item=>[b(`${item.full_name || 'Ученик'} · ${item.subject}`.slice(0,75),'planlead-'+item.id)]),[b('Все тарифы','prices'),menu]
+    ],callback);
+    const candidate=candidates[0];
+    if (!candidate && !state.lead) return start(chat,state.source,callback,plan.id);
+    if (!candidate) return show(chat,{...state,page:'prices',lead:undefined},'Эта заявка уже закрыта или оплачена. Её можно проверить в разделе «Моё обучение».',[[study],[menu]],callback);
+    const {price,promo}=trialPlanOffer(plan,current.promotions,store.learning.trialDiscount());
+    store.learning.planRequest(chat,candidate.id,plan.id,price,promo?.firstMonth===true);
+    return show(chat,{...state,page:'prices',lead:candidate.id,plan:plan.id},
+      `✅ Школа получила ваш выбор — <b>${esc(plan.name)}</b>.\n${money.format(price)} ₽ ${promo?.firstMonth?'за первый месяц':'в месяц'}. Администратор свяжется с вами, чтобы согласовать начало занятий.`,
+      [[study],[b('Все тарифы','prices'),menu]],callback);
+  }
+
   async function handle(chat,message,callback) {
     if (String(callback?.from?.id ?? message.from?.id)!==chat) return false;
     const text=message.text?.trim() ?? '';
@@ -249,6 +292,7 @@ export function chatSchool(store,api,{botName,appUrl,privacyUrl,enabled}) {
         }
         if (!source || Object.hasOwn(sources,source)) {await showHome(chat,source || 'direct');return true;}
         if (source==='enroll') {await start(chat);return true;}
+        if (/^prices(?:_[a-z0-9-]{1,32})?$/.test(source)) {await showPrices(chat,{source:'app'},null,source.slice(7));return true;}
       }
       if (state?.page==='quiz' && !text.startsWith('/')) {
         if (state.step==='name') {
@@ -266,16 +310,24 @@ export function chatSchool(store,api,{botName,appUrl,privacyUrl,enabled}) {
           await renderQuiz(chat,{...state,step:'review',form:{...state.form,phone}});return true;
         }
       }
+      if (text==='/prices' || (!/пробн|бесплат/i.test(text) && /(?:^|\s)(?:тариф\p{L}*|стоимость|цен[ауые]|сколько стоит)(?=\s|[.!?,;:]|$)/iu.test(text))) {
+        await showPrices(chat,{source:state?.source ?? 'direct',lead:state?.page==='prices'?state.lead:undefined});return true;
+      }
       return false;
     }
     if (!callback.data?.startsWith('edu:')) return false;
     const [,rev,action]=callback.data.split(':');
     const response=/^r-([a-f0-9]{12})-(\d+)-(yes|no)$/.exec(action ?? '');
-    if (!action || (!response && state?.rev!==rev)) {
+    const offer=/^trialprice-([a-f0-9]{12})$/.exec(action ?? '');
+    if (!action || (!offer && !response && state?.rev!==rev)) {
       await api('answerCallbackQuery',{callback_query_id:callback.id,text:'Это меню устарело. Откройте /start.'});return true;
     }
     await api('answerCallbackQuery',{callback_query_id:callback.id});
-    if (response) {
+    if (offer) {
+      store.learning.noteReply(chat);
+      const [candidate]=store.learning.planCandidates(chat,offer[1]);
+      await showPrices(chat,{source:state?.source ?? 'direct',lead:candidate?.id});
+    } else if (response) {
       try {
         store.learning.respond(chat,response[1],Number(response[2]),response[3]);
         await send(chat,response[3]==='yes'?'Участие подтверждено. До встречи на уроке!':'Передали школе, что вы не сможете прийти. Администратор увидит ответ в расписании.');
@@ -287,33 +339,27 @@ export function chatSchool(store,api,{botName,appUrl,privacyUrl,enabled}) {
     else if (action==='begin' || /^plan\d+$/.test(action)) await start(chat,state.source,callback,catalog().plans[Number(action.slice(4))]?.id);
     else if (action==='study') await cabinet(chat,null,callback);
     else if (/^p[a-f0-9]{12}$/.test(action)) await cabinet(chat,action.slice(1),callback);
-    else if (action==='programs') await show(chat,{...state,page:'programs'},'<b>Программы школы</b>\n\n'+catalog().programs.map(program=>'<b>'+esc(program.title)+'</b> · '+esc(program.level)+'\n'+esc(program.subjects.join(', '))).join('\n\n'),[[b('Подобрать программу','begin','success')],[menu]],callback);
-    else if (action==='prices') {
-      const current=catalog();
-      const lines=current.plans.map(plan=>{
-        const {promo,price}=planOffer(plan,current.promotions);
-        return `<b>${esc(plan.name)}</b> · ${money.format(price)} ₽ ${promo?.firstMonth?'за первый месяц':'в месяц'}\n${esc(plan.description)}`;
-      });
-      const offers=offerSummary(current);
-      await show(chat,{...state,page:'prices'},'<b>Цены и акции</b>\n\n'+lines.join('\n\n')+(offers.length?'\n\n'+esc(offers.join('\n')):''),[
-        ...current.plans.map((plan,index)=>[b('Выбрать '+plan.name,'plan'+index)]),
-        [b('Акции и подписка',{callback_data:'promo:menu'})],[menu]
-      ],callback);
-    } else if (action==='help') await show(chat,{...state,page:'help'},'<b>Вопрос Штриху</b>\n\nНапишите, что хотите узнать. Например: «Подготовка к ОГЭ по математике, 9 класс» или «Сколько стоит пробный урок?»',[[b('Как проходит урок','format'),menu]],callback);
+    else if (action==='programs') await show(chat,{...state,page:'programs'},'<b>Программы школы</b>\n\n'+(catalog().programs.map(program=>'<b>'+esc(program.title)+'</b> · '+esc(program.level)+'\n'+esc(program.subjects.join(', '))+'\n'+esc(program.description)).join('\n\n')||'Список программ обновляется.').slice(0,3600),[[b('Подобрать программу','begin','success'),b('Тарифы','prices')],[menu]],callback);
+    else if (action==='prices') {store.learning.noteReply(chat);await showPrices(chat,state,callback);}
+    else if (action.startsWith('pickplan-')) await showPrices(chat,state,callback,action.slice(9));
+    else if (action.startsWith('chooseplan-')) await choosePlan(chat,state,action.slice(11),callback);
+    else if (/^planlead-[a-f0-9]{12}$/.test(action)) await showPrices(chat,{...state,lead:action.slice(9)},callback,state.plan);
+    else if (action==='help') await show(chat,{...state,page:'help'},'<b>Вопрос Штриху</b>\n\nНапишите, что хотите узнать. Например: «Подготовка к ОГЭ по математике, 9 класс» или «Сколько стоит пробный урок?»',[[b('Как проходит урок','format'),menu]],callback);
     else if (action==='format') await formatLesson(chat,state,callback);
     else if (state.page==='quiz') await quizAction(chat,state,action,callback);
     else if (state.page==='study') await studyAction(chat,state,action,callback);
     return true;
   }
 
-  async function notify() {
-    const now=Date.now();
+  async function notify(now=Date.now()) {
     let processed=0;
     for (const job of store.learning.due(now)) {
       if (processed>=12) break;
       if (!store.learning.claim(job.key,now)) continue;
       processed++;
-      const rows=job.slot?[responseRow(job.lead,job.slot)]:job.button?[[b('Продлить абонемент',{url:job.button},'primary')]]:[];
+      const rows=job.slot?[responseRow(job.lead,job.slot),...(job.slot.meeting?[[b('Подключиться',{url:job.slot.meeting})]]:[])]:
+        job.trialOffer?[[b('Хочу тариф','trialprice-'+job.lead,'success')]]:
+        job.button?[[b('Продлить абонемент',{url:job.button},'primary')]]:[];
       try {
         await send(job.chat,esc(job.text)+(job.slot?'\n\n'+esc(when(job.slot.at))+' · '+esc(job.slot.teacher):''),keyboard(rows,'reminder'));
         store.learning.finish(job.key,'sent');

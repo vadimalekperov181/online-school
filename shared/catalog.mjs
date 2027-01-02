@@ -70,6 +70,13 @@ export function planOffer(plan,promotions = []) {
   return {promo,price:Math.round(plan.price*(100-(promo?.discount ?? 0))/100)};
 }
 
+export function trialPlanOffer(plan,promotions,discount) {
+  const regular=planOffer(plan,promotions);
+  const first=Math.round(plan.price*(100-discount)/100);
+  return discount>0 && first<=regular.price ?
+    {price:first,promo:{discount,firstMonth:true,trial:true}} : regular;
+}
+
 export function offerSummary(catalog) {
   const promotions=currentPromotions(catalog.promotions);
   return catalog.plans.flatMap(plan=>{

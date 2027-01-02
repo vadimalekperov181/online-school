@@ -26,6 +26,7 @@ function leadEditor(data,lead,admin) {
   return `<form class="panel edit-form" data-save="lead" data-id="${esc(lead.id)}">
     <h2 class="wide">${esc(lead.full_name || lead.subject)} · №${esc(lead.id)}</h2><p class="wide">${esc(lead.subject)} · ${lead.grade} класс${admin && lead.requested_at?' · Запрошено '+esc(when(lead.requested_at)):''}</p>
     ${admin && contextFor(lead)?`<p class="wide">${esc(contextFor(lead))}</p>`:''}
+    ${admin && lead.plan?`<p class="wide"><strong>${lead.plan_requested_at?'Запрос тарифа':'Предпочтительный тариф'}</strong> ${esc(data.plans.find(item=>item.id===lead.plan)?.name ?? lead.plan)}</p>`:''}
     ${admin ? `<p class="wide"><strong>Контакт семьи</strong> ${esc(lead.contact)}</p><label>Преподаватель<select name="teacher">${option('','Выбрать по времени',lead.teacher)}${data.teachers.map(person=>option(person.login,person.name,lead.teacher)).join('')}</select></label>
     <label>Пробный урок<select name="slot">${option('','Без времени',lead.slot)}${choices.map(slot=>option(slot.id,when(slot.at)+' · '+slot.teacher_name,lead.slot)).join('')}</select></label>` : ''}
     <label>Статус<select name="status">${Object.entries(statuses).filter(([key])=>admin || ['booked','attended',lead.status].includes(key)).map(([key,label])=>option(key,label,lead.status)).join('')}</select></label>

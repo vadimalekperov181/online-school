@@ -36,6 +36,11 @@ export function learningStore(db,tx) {
     );
     CREATE TABLE IF NOT EXISTS quiz_handoffs(key TEXT PRIMARY KEY, data TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS learning_mute(chat TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS learning_replies(chat TEXT PRIMARY KEY, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS learning_plan_requests(
+      lead TEXT PRIMARY KEY REFERENCES leads(id) ON DELETE CASCADE,
+      plan TEXT NOT NULL, price INTEGER NOT NULL, first_month INTEGER NOT NULL, at INTEGER NOT NULL
+    );
   `);
   const get=(sql,...args)=>db.prepare(sql).get(...args);
   const list=(sql,...args)=>db.prepare(sql).all(...args);
@@ -53,6 +58,14 @@ export function learningStore(db,tx) {
   const payments=id=>list('SELECT at,amount,credits,until_day FROM pupil_payments WHERE lead=? ORDER BY at DESC LIMIT 30',id);
   const owned=(chat,id)=>get('SELECT id,chat,full_name,subject,grade,role,status,slot,requested_at,trial_finished FROM leads WHERE chat=? AND id=?',chat,id);
   const canSend=chat=>!get('SELECT 1 FROM learning_mute WHERE chat=?',chat);
+  const requestFor=id=>get('SELECT plan,price,first_month,at FROM learning_plan_requests WHERE lead=?',id);
+  const readyForPlan=`SELECT leads.id,full_name,leads.subject,leads.plan,users.name AS teacher
+    FROM leads LEFT JOIN users ON users.login=leads.teacher
+    LEFT JOIN pupil_data ON pupil_data.lead=leads.id
+    WHERE leads.chat=? AND (? IS NULL OR leads.id=?) AND leads.status='attended' AND leads.trial_finished IS NOT NULL
+    AND coalesce(pupil_data.stage,'trial') NOT IN ('closed','paused')
+    AND NOT EXISTS (SELECT 1 FROM pupil_payments WHERE lead=leads.id)
+    ORDER BY leads.trial_finished DESC LIMIT 20`;
   const pausedOrExpired=(row,today)=>row.stage==='paused' || (row.stage==='active' && row.until_day && row.until_day<today);
 
   function snapshot(lead) {
@@ -67,6 +80,22 @@ export function learningStore(db,tx) {
       remaining:latest?Math.max(0,latest.credits-used):null,streak:interrupted<0?recent.length:interrupted,reminders:canSend(lead.chat)};
   }
 
+  function nextContact(lead,data,now=Date.now()) {
+    const request=requestFor(lead.id);
+    const upcoming=data.lessons.filter(lesson=>lesson.at>now).sort((a,b)=>a.at-b.at)[0];
+    const trial=data.lessons.find(lesson=>lesson.kind==='trial');
+    const latest=data.lessons.find(lesson=>lesson.at<=now && lesson.result);
+    const lastReply=lead.chat ? get('SELECT at FROM learning_replies WHERE chat=?',lead.chat)?.at : null;
+    const missed=latest?.result==='missed' && upcoming?.response!=='yes' && !(latest.kind==='trial' && upcoming?.kind==='trial');
+    const waiting=lead.status==='attended' && lead.trial_finished && !request && !(lastReply>=lead.trial_finished);
+    const risk=lead.status==='closed' || data.stage==='closed' ? '' : missed ? 'Пропуск занятия' :
+      waiting && now-lead.trial_finished>=2*day?'48 часов без ответа после пробного':'';
+    const next=lead.status==='closed' || data.stage==='closed' ? null : request && lead.status==='attended' ? {label:'Связаться по выбранному тарифу',at:request.at} :
+      risk ? {label:'Связаться с семьёй',at:now} : upcoming ? {label:'Ближайшее занятие',at:upcoming.at} :
+      waiting ? {label:'Проверить ответ после пробного',at:lead.trial_finished+2*day} : null;
+    return {trialAt:trial?.at,risk,next};
+  }
+
   return {
     students(chat) {
       return list('SELECT id,full_name,subject,grade,role,status FROM leads WHERE chat=? ORDER BY created DESC LIMIT 20',chat);
@@ -76,8 +105,10 @@ export function learningStore(db,tx) {
       return list(`SELECT leads.id,pupil_data.stage,pupil_data.topic,
         (SELECT credits-(SELECT count(*) FROM pupil_attendance JOIN slots ON slots.id=pupil_attendance.slot
           WHERE pupil_attendance.lead=leads.id AND result='attended' AND kind='lesson' AND slots.at>=pupil_payments.at)
-          FROM pupil_payments WHERE lead=leads.id ORDER BY at DESC LIMIT 1) AS remaining
-        FROM leads LEFT JOIN pupil_data ON pupil_data.lead=leads.id`);
+          FROM pupil_payments WHERE lead=leads.id ORDER BY at DESC LIMIT 1) AS remaining,
+        learning_plan_requests.at AS plan_requested_at
+        FROM leads LEFT JOIN pupil_data ON pupil_data.lead=leads.id
+        LEFT JOIN learning_plan_requests ON learning_plan_requests.lead=leads.id`);
     },
     student(chat,id) {
       const lead=owned(chat,id);
@@ -85,14 +116,34 @@ export function learningStore(db,tx) {
     },
     adminStudent(actor,id) {
       admin(actor);
-      const {contact,qualification,request_key,...lead}=get('SELECT * FROM leads WHERE id=?',id) ?? {};
+      const {qualification,request_key,...lead}=get('SELECT * FROM leads WHERE id=?',id) ?? {};
       if (!lead.id) throw new InputError('Ученик не найден.',404);
-      return snapshot(lead);
+      const data=snapshot(lead);
+      return {...data,...nextContact(lead,data),planRequest:requestFor(id)};
+    },
+    trialDiscount:()=>settings().trialDiscount ?? 0,
+    planCandidates:(chat,id=null)=>list(readyForPlan,chat,id,id),
+    planRequest(chat,id,plan,price,firstMonth,now=Date.now()) {
+      return tx(()=>{
+        if (!get(readyForPlan,chat,id,id)) throw new InputError('Эта заявка больше недоступна для выбора тарифа.',404);
+        const previous=requestFor(id);
+        if (previous?.plan===plan && previous.price===price && previous.first_month===Number(firstMonth)) return;
+        run(`INSERT INTO learning_plan_requests VALUES (?,?,?,?,?) ON CONFLICT(lead) DO UPDATE SET
+          plan=excluded.plan,price=excluded.price,first_month=excluded.first_month,at=excluded.at`,id,plan,price,Number(firstMonth),now);
+        run('UPDATE leads SET plan=? WHERE id=?',plan,id);
+        run('INSERT OR IGNORE INTO notifications VALUES (?)',id);
+      });
+    },
+    noteReply(chat,now=Date.now()) {
+      if (get("SELECT 1 FROM leads WHERE chat=? AND status='attended' LIMIT 1",chat))
+        run('INSERT INTO learning_replies VALUES (?,?) ON CONFLICT(chat) DO UPDATE SET at=max(at,excluded.at)',chat,now);
     },
     preferences(actor) {admin(actor);return settings();},
     savePreferences(actor,body) {
       admin(actor);
       const data=Object.fromEntries(['reminders','summary','trial','return','report'].map(key=>[key,body[key]===true]));
+      data.trialDiscount=Number(body.trialDiscount ?? settings().trialDiscount ?? 0);
+      if (!Number.isInteger(data.trialDiscount) || data.trialDiscount<0 || data.trialDiscount>90) throw new InputError('Укажите скидку от 0 до 90%.');
       for (const key of ['trialTexts','returnTexts']) data[key]=Array.from({length:3},(_,i)=>asText(body[key]?.[i],500));
       for (const [key,defaults] of [['trialDays',[1,3,7]],['returnDays',[3,7,14]]]) {
         const days=Array.isArray(body[key])?body[key].map(Number):defaults;
@@ -150,7 +201,8 @@ export function learningStore(db,tx) {
       tx(()=>{
         run(`INSERT INTO pupil_attendance(slot,lead,result) VALUES (?,?,?)
           ON CONFLICT(slot,lead) DO UPDATE SET result=excluded.result`,slot,id,result);
-        if (lesson.kind==='trial' && result==='attended') run("UPDATE leads SET status=CASE WHEN status='paid' THEN status ELSE 'attended' END,trial_finished=coalesce(trial_finished,?) WHERE id=?",now,id);
+        if (lesson.kind==='trial' && result==='attended') run("UPDATE leads SET status=CASE WHEN status='paid' THEN status ELSE 'attended' END,trial_finished=coalesce(trial_finished,?) WHERE id=? AND status!='closed'",now,id);
+        if (lesson.kind==='trial' && result==='missed') run("UPDATE leads SET status='contacted',trial_finished=NULL WHERE id=? AND status='attended'",id);
       });
     },
     invite(data,now=Date.now()) {
@@ -182,7 +234,9 @@ export function learningStore(db,tx) {
       const prefs=settings();
       const rows=list(`SELECT leads.*,pupil_data.stage,pupil_data.changed,pupil_data.topic,pupil_data.completed,pupil_data.total,pupil_data.renew,
         (SELECT until_day FROM pupil_payments WHERE lead=leads.id ORDER BY at DESC LIMIT 1) AS until_day,
-        (SELECT at FROM pupil_payments WHERE lead=leads.id ORDER BY at DESC LIMIT 1) AS last_paid
+        (SELECT at FROM pupil_payments WHERE lead=leads.id ORDER BY at DESC LIMIT 1) AS last_paid,
+        (SELECT at FROM learning_replies WHERE chat=leads.chat) AS last_reply,
+        (SELECT name FROM users WHERE login=leads.teacher) AS teacher_name
         FROM leads LEFT JOIN pupil_data ON pupil_data.lead=leads.id
         WHERE chat IS NOT NULL AND leads.status!='closed' AND (pupil_data.stage IS NULL OR pupil_data.stage!='closed')`);
       const jobs=[];
@@ -212,17 +266,24 @@ export function learningStore(db,tx) {
         const firstTwo=upcoming.filter(lesson=>lesson.kind==='lesson' && lesson.result).slice(0,2);
         const missed=firstTwo.length===2 && firstTwo.every(lesson=>lesson.result==='missed');
         const mode=(pausedOrExpired(row,today) || missed) ? 'return' : row.trial_finished && row.status==='attended' && !row.last_paid ? 'trial' : '';
-        if (!mode || !prefs[mode]) continue;
+        if (!mode || !prefs[mode] || (mode==='trial' && (row.last_reply>=row.trial_finished || requestFor(row.id)))) continue;
         const origin=mode==='trial'?row.trial_finished:row.stage==='paused'?row.changed:row.until_day && row.until_day<today?Date.parse(row.until_day+'T21:00:00Z'):firstTwo[0]?.at;
         if (!origin) continue;
         const elapsed=Math.floor((now-origin)/day);
         const days=prefs[mode+'Days'] ?? (mode==='trial'?[1,3,7]:[3,7,14]);
         const position=days.indexOf(elapsed);
         if (position>=0 && prefs[mode+'Texts'][position]) {
-          notice(row,mode+':'+row.id+':'+origin+':'+position,prefs[mode+'Texts'][position]);
+          const key=mode+':'+row.id+':'+origin+':'+position;
+          const template=prefs[mode+'Texts'][position];
+          if (mode==='trial') {
+            if (!prefs.trialDiscount && template.includes('{скидка}')) continue;
+            const teacher=row.teacher_name ? ' с преподавателем '+row.teacher_name : '';
+            const copy=template.replaceAll('{преподаватель}',()=>teacher).replaceAll('{предмет}',()=>row.subject).replaceAll('{скидка}',String(prefs.trialDiscount ?? 0));
+            jobs.push({key,chat:row.chat,text:copy,lead:row.id,trialOffer:true});
+          } else notice(row,key,template);
         }
       }
-      return jobs;
+      return jobs.filter(job=>!get('SELECT 1 FROM learning_messages WHERE key=?',job.key));
     }
   };
 }

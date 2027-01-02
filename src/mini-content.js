@@ -1,4 +1,4 @@
-import { currentPromotions,features,money,offerDate,planOffer,yearUnit } from '../shared/catalog.mjs';
+import { currentPromotions,features,money,offerDate,planOffer,trialPlanOffer,yearUnit } from '../shared/catalog.mjs';
 import { asset,esc,icon,paintIcons } from './ui.js';
 
 const exercises=[
@@ -66,9 +66,13 @@ export function miniContent(catalog) {
       ${promos.length?`<ul class="mini-promotions" aria-label="Действующие акции">${promos.map(promo=>`<li><strong>${esc(promo.title)}</strong><p>${esc(promo.description)}${promo.end?' До '+offerDate(promo.end)+' включительно.':''}</p></li>`).join('')}</ul>`:''}
       <div class="mini-card-grid">${plans.map((plan,index)=>{
         const {promo,price}=planOffer(plan,promos);
+        const trial=trialPlanOffer(plan,promos,catalog.trialDiscount ?? 0);
+        const botName=/^[A-Za-z0-9_]{5,32}$/.test(catalog.botName ?? '') ? catalog.botName : '';
         return `<article class="mini-card mini-plan-card mini-tone-${index%3}"><h3>${esc(plan.name)}</h3><p>${esc(plan.description)}</p><p class="mini-price"><strong>${money.format(price)} ₽</strong> ${promo?.firstMonth?'за первый месяц':'/ месяц'} ${price<plan.price?`<del>${money.format(plan.price)} ₽</del>`:''}</p>
           ${promo?.firstMonth?`<p>Далее ${money.format(plan.price)} ₽ в месяц</p>`:''}
-          <ul>${features.filter((_,position)=>plan.features[position]).map(feature=>`<li>${icon('check')}${esc(feature)}</li>`).join('')}</ul></article>`;
+          ${trial.promo?.trial && trial.price<price?`<p>После пробного ${money.format(trial.price)} ₽ за первый месяц</p>`:''}
+          <ul>${features.filter((_,position)=>plan.features[position]).map(feature=>`<li>${icon('check')}${esc(feature)}</li>`).join('')}</ul>
+          ${botName?`<a class="button outline" data-open-bot href="https://t.me/${botName}?start=prices_${encodeURIComponent(plan.id)}">Выбрать в Telegram ${icon('arrow-right')}</a>`:''}</article>`;
       }).join('')}</div>
     </section>`:''}
 

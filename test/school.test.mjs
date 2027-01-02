@@ -427,3 +427,60 @@ test('lesson reminder selects the right window and respects the student pause',(
   assert.equal(store.learning.due(now+22.5*3600000).some(job=>job.lead===id),false);
   store.close();
 });
+
+test('trial follow-up offers live tariff prices and writes the family’s choice to the CRM',async()=>{
+  const store=openStore(':memory:');
+  store.setUser({...admin,password:'fixture-admin-password',telegramId:'181'});
+  store.setUser({...teacher,name:'Александр',password:'fixture-teacher-password'});
+  store.learning.savePreferences(admin,{trial:true,trialDiscount:20,trialDays:[2,4,7],
+    trialTexts:['Как прошёл пробный{преподаватель}? Скидка {скидка}% на первый месяц.']});
+  const hour=3600000,day=24*hour;
+  const start=Date.now()+hour;
+  const completed=start+2*hour;
+  const register=(chat,index)=>{
+    store.saveSlot(admin,{teacher:teacher.login,program:'oge',subject:adult.subject,at:start+index*hour});
+    const slot=store.availableSlots('oge').find(item=>item.at===start+index*hour);
+    const {id}=store.submit({...adult,slot:slot.id,requestKey:randomUUID()},'telegram',{chat});
+    store.learning.attendance(admin,id,slot.id,'attended',completed);
+    return id;
+  };
+  const id=register('101',0);
+  register('102',1);
+  register('103',2);
+  store.campaigns.subscribe('101',true);
+  store.campaigns.subscribe('102',true);
+  store.learning.noteReply('102',completed+hour);
+  assert.deepEqual(store.learning.due(completed+2*day-1),[]);
+  const sent=[];
+  const bot=createBot(store,async(method,body)=>{if(['sendMessage','editMessageText'].includes(method)) sent.push(body);},
+    {enabled:true,botName:'sample_school_bot'});
+  const handle=(id,text)=>bot.handle({message:{chat:{type:'private',id},from:{id},text}});
+  const click=(id,data)=>bot.handle({callback_query:{id:'press',data,from:{id},message:{chat:{type:'private',id},message_id:1}}});
+  const button=(label)=>sent.at(-1).reply_markup.inline_keyboard.flat().find(item=>item.text===label).callback_data;
+  await bot.notifyLearning(completed+2*day);
+  await bot.notifyLearning(completed+2*day);
+  assert.deepEqual(sent.map(item=>item.chat_id),['101']);
+  assert.match(sent[0].text,/Александр.*20%/s);
+  const offer=button('Хочу тариф');
+  await click(104,offer);
+  assert.match(sent.at(-1).text,/3\s990/);
+  await handle(101,'Хочу тариф');
+  assert.match(sent.at(-1).text,/3\s192/);
+  assert.match(sent.at(-1).text,/Проверка домашних заданий/);
+  await click(101,button('Группа'));
+  await click(101,button('Передать выбор школе'));
+  assert.equal(store.office(admin).leads.find(lead=>lead.id===id).plan,'group');
+  assert.equal(store.learning.adminStudent(admin,id).planRequest.price,3192);
+  await bot.notify();
+  assert.match(sent.at(-1).text,/Выбран тариф/);
+  assert.equal(sent.at(-1).chat_id,'181');
+  const until=new Date(completed+40*day).toISOString().slice(0,10);
+  store.learning.payment(admin,id,{amount:3192,credits:4,until},completed+2*day);
+  assert.equal(store.learning.adminStudent(admin,id).lead.status,'paid');
+  assert.deepEqual(store.learning.planCandidates('101'),[]);
+  await handle(104,'/start prices_mentor');
+  assert.match(sent.at(-1).text,/С куратором/);
+  await click(104,button('Записаться на пробный'));
+  assert.equal(store.loadConversation('104').edu.plan,'mentor');
+  store.close();
+});

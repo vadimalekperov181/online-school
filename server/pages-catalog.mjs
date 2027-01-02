@@ -36,8 +36,8 @@ export function pagesPublisher(catalog,botName) {
       const before=JSON.parse(await git(['show',parent+':runtime.json']));
       const current=catalog();
       const next={
-        mode:'connected',botName:username,
-        catalog:{brand:current.brand,programs:current.programs,plans:current.plans,promotions:current.promotions,teachers:current.teachers}
+        ...before,mode:'connected',botName:username,
+        catalog:{brand:current.brand,programs:current.programs,plans:current.plans,promotions:current.promotions,teachers:current.teachers,trialDiscount:current.trialDiscount}
       };
       if (isDeepStrictEqual(before,next)) return false;
       work=await mkdtemp(join(tmpdir(),'school-pages-'));
