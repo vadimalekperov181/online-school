@@ -1,16 +1,18 @@
 import { features,money,palettes,seasonNames } from '../shared/catalog.mjs';
 import { applyTheme,asset,checked,esc,icon,option,paintIcons,request,wordmark } from './ui.js';
 import { leadsView,slotsView,teachersView } from './office-people.js';
+import { campaignView,showCampaignPreview } from './office-campaign.js';
+import { automationView,learningView } from './office-learning.js';
 
 const roles={admin:'Администратор школы',teacher:'Преподаватель'};
 const views={
-  leads:['Заявки','clipboard',leadsView], slots:['Расписание','calendar-days',slotsView],
+  leads:['Заявки','clipboard',leadsView], pupils:['Ученики','graduation-cap',learningView], slots:['Расписание','calendar-days',slotsView],
   teachers:['Преподаватели','users',teachersView], catalog:['Услуги и цены','book-open',catalogView],
-  promotions:['Акции','sparkles',promotionsView], brand:['Оформление','settings-2',brandView]
+  promotions:['Акции','sparkles',promotionsView], campaign:['Рассылка','send',campaignView], automation:['Серии','clock',automationView], brand:['Оформление','settings-2',brandView]
 };
 
 function header(data) {
-  return `<div class="learning-head"><header class="site-header wrap office-header">${wordmark(data.brand,asset('./'))}<a class="button header-button" href="${asset('./')}">${icon('chevron-left')} На витрину</a>${data.actor ? '<button class="button header-button" data-logout>Выйти</button>' : ''}</header></div>`;
+  return `<div class="learning-head"><header class="site-header wrap office-header">${wordmark(data.brand,asset('app.html'))}<a class="button header-button" href="${asset('app.html')}">${icon('chevron-left')} Приложение</a>${data.actor ? '<button class="button header-button" data-logout>Выйти</button>' : ''}</header></div>`;
 }
 
 function entrance(content) {
@@ -58,6 +60,7 @@ function promotionsView(data) {
     <label>Окончание (мск)<input name="end" type="date" value="${esc(item.end)}"></label>
     <label>Тариф<select name="plan">${option('','Информационная акция',item.plan)}${data.plans.map(plan=>option(plan.id,plan.name,item.plan)).join('')}</select></label>
     <label>Скидка для тарифа, %<input name="discount" type="number" min="0" max="90" value="${esc(item.discount ?? 0)}"></label>
+    <label class="line"><input type="checkbox" name="firstMonth" ${checked(item.firstMonth)}> Скидка на первый месяц</label>
     <label class="line"><input type="checkbox" name="active" ${checked(item.active)}> Показывать в период действия</label>
     <button class="button primary">Сохранить акцию</button>
   </form>`;
@@ -78,6 +81,7 @@ function brandView(data) {
     <label>Сезон<select name="season">${Object.entries(seasonNames).map(([key,label])=>option(key,label,brand.season)).join('')}</select></label>
     <label>Палитра<select name="palette">${Object.entries(palettes).map(([key,label])=>option(key,label,brand.palette || 'auto')).join('')}</select></label>
     <label>Цвет акцента (необязательно)<input name="accent" pattern="#[a-fA-F0-9]{6}" value="${esc(brand.accent)}" placeholder="#f6cf70"></label>
+    <label class="wide">Ссылка на фрагмент занятия<input name="lessonMedia" type="url" maxlength="500" value="${esc(brand.lessonMedia)}" placeholder="https://…"></label>
     <button class="button primary">Сохранить оформление</button>
   </form>`;
 }
@@ -96,6 +100,12 @@ function valuesFor(form) {
     body.subjects=body.subjects.split(',').map(value=>value.trim()).filter(Boolean);
   }
   if (['program','promotion'].includes(type)) body.active=values.has('active');
+  if (type==='promotion') body.firstMonth=values.has('firstMonth');
+  if (type==='campaign') body.includeOffers=values.has('includeOffers');
+  if (type==='automation') {
+    for (const key of ['reminders','summary','report','trial','return']) body[key]=values.has(key);
+    for (const key of ['trialTexts','returnTexts','trialDays','returnDays']) body[key]=Array.from({length:3},(_,i)=>values.get(key+'-'+i));
+  }
   if (type==='plan') body.features=features.map((_,index)=>values.has('feature-'+index));
   if (type==='teacher') {
     body.create=values.has('create');
@@ -121,7 +131,14 @@ export async function showOffice(root,{live,catalog,telegram}) {
     return;
   }
   const api=(path,body)=>request(path,body,accessToken);
-  const load=async()=>{data=await api('office');};
+  const load=async()=>{
+    data=await api('office');
+    if (data.actor.role==='admin') {
+      const roster=new Map(data.roster.map(item=>[item.id,item]));
+      data.leads=data.leads.map(lead=>({...lead,...roster.get(lead.id)}));
+      if (state.pupil) data.student=await api('pupil/read',{id:state.pupil});
+    }
+  };
   function login(problem='') {
     accessToken=undefined;
     root.innerHTML=header(catalog)+entrance(`<form class="panel edit-form crm-login-card" data-login>
@@ -151,19 +168,34 @@ export async function showOffice(root,{live,catalog,telegram}) {
   }
   function render() {
     const admin=data.actor.role==='admin';
-    const allowed=admin ? Object.keys(views) : ['slots','leads','catalog'];
+    const allowed=admin ? Object.keys(views) : ['slots'];
     if (!allowed.includes(tab)) tab=allowed[0];
     applyTheme(data.brand);
     root.innerHTML=`${header(data)}<main class="wrap office">
       <aside class="office-sidebar">
         <div class="staff"><span>${icon('graduation-cap')}</span><div><strong>${esc(data.actor.name)}</strong><small>${roles[data.actor.role]}</small></div></div>
-        <nav aria-label="Разделы кабинета">${allowed.map(key=>`<button class="button ${key===tab?'active':''}" ${key===tab?'aria-current="page"':''} data-tab="${key}">${icon(views[key][1])} ${!admin && key==='catalog'?'Мои услуги':views[key][0]}</button>`).join('')}</nav>
+        <nav aria-label="Разделы кабинета">${allowed.map(key=>`<button class="button ${key===tab?'active':''}" ${key===tab?'aria-current="page"':''} data-tab="${key}">${icon(views[key][1])} ${views[key][0]}</button>`).join('')}</nav>
       </aside>
       <div class="office-content"><p class="notice crm-message" role="status">${esc(message)}</p>
-        ${data.canPublish && ['teachers','catalog','promotions','brand'].includes(tab)?`<button class="button outline" data-publish>${icon('arrow-up-right')} Опубликовать изменения на сайте</button>`:''}
+        ${data.canPublish && ['teachers','catalog','promotions','brand'].includes(tab)?`<button class="button outline" data-publish>${icon('arrow-up-right')} Опубликовать в приложении</button>`:''}
         ${views[tab][2](data,admin,state)}</div>
       </main>`;
     paintIcons();
+    const slotForm=root.querySelector('[data-save="slot"]');
+    if (slotForm) updateSlotFields(slotForm);
+  }
+  function updateSlotFields(form) {
+    const teacher=form.elements.teacher.value;
+    const program=data.programs.find(item=>item.id===form.elements.program.value);
+    const select=form.elements.subject;
+    const previous=select.value;
+    select.innerHTML=option('','Выберите предмет','')+(program?.subjects ?? []).map(subject=>option(subject,subject,previous)).join('');
+    const student=form.elements.student;
+    for (const candidate of student.querySelectorAll('[data-student-teacher]')) {
+      candidate.disabled=candidate.hidden=candidate.dataset.studentTeacher!==teacher || candidate.dataset.studentProgram!==program?.id ||
+        (select.value && candidate.dataset.studentSubject!==select.value);
+    }
+    if (student.selectedOptions[0]?.disabled) student.value='';
   }
   function showError(error) {
     if (error.status===401) {login(error.message);return;}
@@ -206,13 +238,36 @@ export async function showOffice(root,{live,catalog,telegram}) {
         } finally {button.disabled=false;}
         return;
       }
+      if (info.campaign) {
+        const action=info.campaign;
+        if (action==='preview') {
+          showCampaignPreview(root.querySelector('.crm-campaign-preview'),await api('campaign/preview',{}));
+          return;
+        }
+        if (action==='send' && !window.confirm('Поставить сообщение в очередь для подписчиков?')) return;
+        if (action==='enable' && !window.confirm('Включить ежедневную отправку до выбранной даты?')) return;
+        button.disabled=true;
+        try {
+          if (action==='send') {
+            const result=await api('campaign/send',{});
+            message='В очереди получателей: '+result.count+'.';
+          } else {
+            await api('campaign/daily',{enabled:action==='enable'});
+            message=action==='enable'?'Расписание включено.':'Расписание приостановлено.';
+          }
+          await load();
+          render();
+        } finally {button.disabled=false;}
+        return;
+      }
       if (info.tab) {await load();tab=info.tab;state.lead=null;state.lesson=null;}
+      else if (info.pupil) {state.pupil=info.pupil;tab='pupils';await load();}
       else if (info.lead) {state.lead=info.lead;tab='leads';}
       else if (info.lesson) {state.lesson=Number(info.lesson);tab='slots';}
       else if (info.teacher) {state.profile=info.teacher;}
       else if (info.teacherSchedule) {state.teacher=info.teacherSchedule;tab='slots';state.lesson=null;}
       else if (info.remove) {
-        if (window.confirm('Убрать это время из расписания?')) await save('slot/remove',{id:Number(info.remove)},button);
+        if (window.confirm('Убрать занятие? Связанная заявка сохранится.')) await save('slot/remove',{id:Number(info.remove),cancel:true},button);
         return;
       } else return;
       message='';
@@ -225,7 +280,7 @@ export async function showOffice(root,{live,catalog,telegram}) {
     if (form.dataset.save) {
       event.preventDefault();
       save(form.dataset.save,valuesFor(form),event.submitter);
-    } else if (form.matches('[data-lead-filter],[data-schedule-filter]')) {
+    } else if (form.matches('[data-lead-filter],[data-schedule-filter],[data-learning-filter]')) {
       event.preventDefault();
       Object.assign(state,Object.fromEntries(new FormData(form)));
       render();
@@ -239,15 +294,7 @@ export async function showOffice(root,{live,catalog,telegram}) {
       fields.hidden=!lesson;
       fields.querySelector('[name="title"]').required=lesson;
     }
-    if (form?.dataset.save==='slot') {
-      const teacher=form.elements.teacher?.value ?? data.actor.login;
-      const program=form.elements.program.value;
-      const list=form.elements.student;
-      for (const candidate of list.querySelectorAll('[data-student-teacher]')) {
-        candidate.disabled=candidate.hidden=candidate.dataset.studentTeacher!==teacher || candidate.dataset.studentProgram!==program;
-      }
-      if (list.selectedOptions[0]?.disabled) list.value='';
-    }
+    if (form?.dataset.save==='slot' && ['teacher','program','subject'].includes(event.target.name)) updateSlotFields(form);
   });
   if (telegram) login();
   else {

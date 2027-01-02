@@ -4,6 +4,8 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { currentPromotions,defaultBrand,features,palettes,plans,programs,seasonNames,sources,statuses } from '../shared/catalog.mjs';
 import { familyPhone,fullName } from '../shared/trial.mjs';
+import { campaignStore } from './campaigns.mjs';
+import { learningStore } from './learning.mjs';
 
 export class InputError extends Error {
   constructor(message, status = 400) {
@@ -62,7 +64,8 @@ export function openStore(path) {
   const slotColumns=new Set(list('PRAGMA table_info(slots)').map(column=>column.name));
   for (const [name,definition] of Object.entries({
     kind:"TEXT NOT NULL DEFAULT 'trial'",minutes:'INTEGER NOT NULL DEFAULT 30',title:"TEXT NOT NULL DEFAULT ''",
-    meeting:"TEXT NOT NULL DEFAULT ''",student_lead:'TEXT REFERENCES leads(id)',lesson_status:"TEXT NOT NULL DEFAULT 'scheduled'"
+    meeting:"TEXT NOT NULL DEFAULT ''",student_lead:'TEXT REFERENCES leads(id)',lesson_status:"TEXT NOT NULL DEFAULT 'scheduled'",
+    subject:"TEXT NOT NULL DEFAULT ''"
   })) {
     if (!slotColumns.has(name)) db.exec('ALTER TABLE slots ADD COLUMN '+name+' '+definition);
   }
@@ -72,6 +75,8 @@ export function openStore(path) {
   const leadColumns=new Set(list('PRAGMA table_info(leads)').map(column=>column.name));
   if (!leadColumns.has('full_name')) db.exec("ALTER TABLE leads ADD COLUMN full_name TEXT NOT NULL DEFAULT ''");
   if (!leadColumns.has('requested_at')) db.exec('ALTER TABLE leads ADD COLUMN requested_at INTEGER');
+  if (!leadColumns.has('qualification')) db.exec("ALTER TABLE leads ADD COLUMN qualification TEXT NOT NULL DEFAULT '{}'");
+  if (!leadColumns.has('trial_finished')) db.exec('ALTER TABLE leads ADD COLUMN trial_finished INTEGER');
   const transaction = work => {
     db.exec('BEGIN IMMEDIATE');
     try {const result=work();db.exec('COMMIT');return result;}
@@ -85,8 +90,8 @@ export function openStore(path) {
   }
   const activePrograms = () => allPrograms().filter(program => program.active).map(({owner,...program}) => program);
   const allTeachers = () => list("SELECT users.login,name,telegram_id,subjects,bio,experience_years,public_profile FROM users LEFT JOIN staff_profiles USING(login) WHERE role='teacher' ORDER BY name");
-  const slotSelect = 'SELECT slots.*,users.name AS teacher_name,leads.id AS lead_id FROM slots JOIN users ON users.login=slots.teacher LEFT JOIN leads ON leads.slot=slots.id';
-  const freeSlot = (id,program,leadId) => get(slotSelect+' WHERE slots.id=? AND slots.program=? AND slots.kind=\'trial\' AND (leads.id=? OR (slots.at>? AND leads.id IS NULL))',id,program,leadId ?? '',Date.now());
+  const slotSelect = 'SELECT slots.*,users.name AS teacher_name,leads.id AS lead_id,pupil_attendance.response AS attendance_response,pupil_attendance.result AS attendance_result FROM slots JOIN users ON users.login=slots.teacher LEFT JOIN leads ON leads.slot=slots.id LEFT JOIN pupil_attendance ON pupil_attendance.slot=slots.id AND pupil_attendance.lead=coalesce(leads.id,slots.student_lead)';
+  const freeSlot = (id,program,subject,leadId) => get(slotSelect+" WHERE slots.id=? AND slots.program=? AND (slots.subject='' OR slots.subject=?) AND slots.kind='trial' AND (leads.id=? OR (slots.at>? AND leads.id IS NULL))",id,program,subject,leadId ?? '',Date.now());
   const booking = slot => slot ? {at:slot.at,minutes:slot.minutes,teacher:slot.teacher_name} : null;
   const receipt = lead => lead ? {
     id:lead.id,status:lead.status,subject:lead.subject,
@@ -111,10 +116,12 @@ export function openStore(path) {
 
   return {
     close: () => db.close(),
+    campaigns:campaignStore(db,transaction),
+    learning:learningStore(db,transaction),
     catalog,
     receiptForKey: key => typeof key==='string' && /^[\w-]{8,90}$/.test(key) ? receipt(get('SELECT id,status,subject,slot,requested_at FROM leads WHERE request_key=?',key)) : null,
     receiptForChat: chat => receipt(get('SELECT id,status,subject,slot,requested_at FROM leads WHERE chat=? ORDER BY created DESC LIMIT 1',chat)),
-    availableSlots: program => list(slotSelect + " WHERE slots.kind='trial' AND slots.program=? AND slots.at>? AND leads.id IS NULL ORDER BY slots.at LIMIT 12", program, Date.now()).map(({id,at,teacher_name}) => ({id,at,teacher:teacher_name})),
+    availableSlots: (program,subject='') => list(slotSelect + " WHERE slots.kind='trial' AND slots.program=? AND (?='' OR slots.subject='' OR slots.subject=?) AND slots.at>? AND leads.id IS NULL ORDER BY at LIMIT 12", program, subject,subject,Date.now()).map(({id,at,teacher_name,subject}) => ({id,at,teacher:teacher_name,subject})),
     staffForTelegram: id => isTelegramId(id) ? get('SELECT users.login,role FROM staff_profiles JOIN users USING(login) WHERE telegram_id=?',String(id)) : null,
     adminTelegram: () => get("SELECT telegram_id FROM staff_profiles JOIN users USING(login) WHERE role='admin' AND telegram_id IS NOT NULL ORDER BY users.rowid LIMIT 1")?.telegram_id,
     createStaffInvite(login) {
@@ -195,9 +202,9 @@ export function openStore(path) {
       const admin = actor.role === 'admin';
       return {
         leads: admin ? list('SELECT * FROM leads ORDER BY created DESC LIMIT 1000') : list('SELECT id,program,program_title,subject,grade,status,slot,created,teacher,full_name FROM leads WHERE teacher=? ORDER BY created DESC LIMIT 1000', actor.login),
-        slots: admin ? list(slotSelect + ' ORDER BY at DESC LIMIT 500') : list(slotSelect + ' WHERE slots.teacher=? ORDER BY at DESC LIMIT 500', actor.login),
+        slots: admin ? list(slotSelect + ' ORDER BY at DESC LIMIT 500') : list(slotSelect+" WHERE slots.teacher=? AND (slots.kind='lesson' OR leads.id IS NOT NULL) ORDER BY at DESC LIMIT 500", actor.login),
         teachers: admin ? allTeachers() : [{ login:actor.login,name:actor.name }],
-        programs: admin ? allPrograms() : allPrograms().filter(program => program.active || program.owner === actor.login),
+        programs: admin ? allPrograms() : allPrograms(),
         plans: admin ? config('plans',plans) : [], brand: config('brand',defaultBrand), promotions:admin ? config('promotions',[]) : []
       };
     },
@@ -208,7 +215,9 @@ export function openStore(path) {
       if (!Object.hasOwn(seasonNames,body.season) || (body.accent && !/^#[0-9a-f]{6}$/i.test(body.accent))) throw new InputError('Проверьте тему оформления.');
       const palette=body.palette || 'auto';
       if (!Object.hasOwn(palettes,palette)) throw new InputError('Выберите палитру из списка.');
-      setConfig('brand', {...brand,season:body.season,accent:body.accent || '',palette});
+      const lessonMedia=text(body.lessonMedia,500);
+      if (lessonMedia && URL.parse(lessonMedia)?.protocol!=='https:') throw new InputError('Укажите HTTPS-ссылку на фрагмент занятия.');
+      setConfig('brand', {...brand,season:body.season,accent:body.accent || '',palette,lessonMedia});
     },
     savePromotion(actor,body) {
       adminOnly(actor);
@@ -220,23 +229,20 @@ export function openStore(path) {
       const discount=plan ? Number(body.discount) : 0;
       if (!validId(id) || !title || !description || !isDate(start) || !isDate(end) || (start && end && start>end)) throw new InputError('Проверьте название, описание и даты акции.');
       if (plan && (!config('plans',plans).some(item=>item.id===plan) || !Number.isInteger(discount) || discount<1 || discount>90)) throw new InputError('Выберите тариф и скидку от 1 до 90%.');
-      setConfig('promotions',[...config('promotions',[]).filter(item=>item.id!==id),{id,title,description,start,end,plan,discount,active:body.active===true}]);
+      setConfig('promotions',[...config('promotions',[]).filter(item=>item.id!==id),{id,title,description,start,end,plan,discount,firstMonth:body.firstMonth===true,active:body.active===true}]);
+      return id;
     },
     saveProgram(actor, body) {
+      adminOnly(actor);
       const id = body.id || randomUUID().slice(0,8);
       const current = allPrograms().find(program => program.id === id);
-      const teacher = actor.role === 'teacher';
-      if (teacher && body.id && (!current || current.owner !== actor.login || current.active)) {
-        throw new InputError('Можно редактировать только свои неопубликованные услуги.',403);
-      }
       const grades = Array.isArray(body.grades) ? [...new Set(body.grades.map(Number))] : [];
       const subjects = Array.isArray(body.subjects) ? [...new Set(body.subjects.map(value => text(value,60)).filter(Boolean))].slice(0,10) : [];
       const title = text(body.title);
       const level = text(body.level,50);
       const description = text(body.description,250);
       if (!validId(id) || !title || !level || !description || !subjects.length || !grades.length || grades.some(grade => ![8,9,10,11].includes(grade))) throw new InputError('Заполните название, класс, предметы и описание.');
-      const program = {id,title,level,description,subjects,grades,active:!teacher && body.active === true,icon:current?.icon ?? 'book-open'};
-      if (current?.owner || teacher) program.owner=current?.owner || actor.login;
+      const program = {id,title,level,description,subjects,grades,active:body.active===true,icon:current?.icon ?? 'book-open'};
       run('INSERT INTO programs VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value', id,JSON.stringify(program));
     },
     savePlan(actor, body) {
@@ -249,57 +255,70 @@ export function openStore(path) {
       setConfig('plans', current.map(plan => plan.id === body.id ? { ...plan,name,description,price,features:body.features.map(value => value === true) } : plan));
     },
     saveSlot(actor, body) {
+      adminOnly(actor);
       const at = Number(body.at);
-      const teacher = actor.role === 'teacher' ? actor.login : body.teacher;
+      const teacher = body.teacher;
+      const subject=text(body.subject,60);
+      const program=activePrograms().find(item=>item.id===body.program);
       const kind=body.kind === 'lesson' ? 'lesson' : 'trial';
       const minutes=kind==='trial' ? 30 : Number(body.minutes);
       const title=kind==='lesson' ? text(body.title,100) : '';
       const meeting=text(body.meeting,500);
       const student=kind==='lesson' && body.student ? text(body.student,32) : null;
-      if (!Number.isSafeInteger(at) || at <= Date.now() || at > Date.now() + 366 * 86400000 || !allTeachers().some(user => user.login === teacher) || !activePrograms().some(program => program.id === body.program)) {
+      if (!Number.isSafeInteger(at) || at <= Date.now() || at > Date.now() + 366 * 86400000 || !allTeachers().some(user => user.login === teacher) || !program) {
         throw new InputError('Выберите будущую дату, преподавателя и активную программу.');
       }
+      if (subject && !program.subjects.includes(subject)) throw new InputError('Выберите предмет выбранной программы.');
       if (![30,45,60,90].includes(minutes) || (kind==='lesson' && !title)) throw new InputError('Укажите тему и продолжительность урока.');
       if (meeting && URL.parse(meeting)?.protocol !== 'https:') throw new InputError('Укажите HTTPS-ссылку на урок.');
       transaction(()=>{
-        if (student && !get('SELECT 1 FROM leads WHERE id=? AND teacher=? AND program=?',student,teacher,body.program)) throw new InputError('Выберите ученика, назначенного этому преподавателю по программе.');
+        if (student && !get("SELECT 1 FROM leads WHERE id=? AND teacher=? AND program=? AND (?='' OR subject=?)",student,teacher,body.program,subject,subject)) throw new InputError('Выберите ученика, назначенного этому преподавателю по предмету.');
         if (get('SELECT 1 FROM slots WHERE teacher=? AND at<? AND at+minutes*60000>?',teacher,at+minutes*minute,at)) {
           throw new InputError('У преподавателя уже есть пересекающееся занятие.',409);
         }
-        run('INSERT INTO slots(at,teacher,program,kind,minutes,title,meeting,student_lead) VALUES (?,?,?,?,?,?,?,?)',at,teacher,body.program,kind,minutes,title,meeting,student);
+        run('INSERT INTO slots(at,teacher,program,kind,minutes,title,meeting,student_lead,subject) VALUES (?,?,?,?,?,?,?,?,?)',at,teacher,body.program,kind,minutes,title,meeting,student,subject);
       });
     },
-    removeSlot(actor, id) {
-      const slot = get(slotSelect + ' WHERE slots.id=?', id);
-      if (!slot || (actor.role === 'teacher' && slot.teacher !== actor.login)) throw new InputError('Окно не найдено.',404);
-      if (slot.lead_id) throw new InputError('На это время уже записан ученик.',409);
-      run('DELETE FROM slots WHERE id=?', id);
+    removeSlot(actor, id, cancelBooking=false) {
+      adminOnly(actor);
+      transaction(()=>{
+        const slot=get(slotSelect+' WHERE slots.id=?',id);
+        if (!slot) throw new InputError('Занятие не найдено.',404);
+        if (slot.at<=Date.now() || slot.lesson_status==='done') throw new InputError('Прошедшее занятие остаётся в расписании.',409);
+        if (slot.lead_id) {
+          if (!cancelBooking) throw new InputError('На это время записан ученик. Подтвердите отмену.',409);
+          run("UPDATE leads SET slot=NULL,status=CASE WHEN status='booked' THEN 'contacted' ELSE status END WHERE id=?",slot.lead_id);
+        }
+        run('DELETE FROM slots WHERE id=?',id);
+      });
     },
     updateLesson(actor,body) {
+      adminOnly(actor);
       const id=Number(body.id);
-      const meeting=text(body.meeting,500);
+      const meeting=Object.hasOwn(body,'meeting') ? text(body.meeting,500) : null;
       if (meeting && URL.parse(meeting)?.protocol!=='https:') throw new InputError('Укажите HTTPS-ссылку на урок.');
       transaction(()=>{
         const slot=get(slotSelect+' WHERE slots.id=?',id);
-        if (!slot || (actor.role==='teacher' && slot.teacher!==actor.login)) throw new InputError('Занятие не найдено.',404);
+        if (!slot) throw new InputError('Занятие не найдено.',404);
         if (body.completed===true && slot.kind!=='lesson') throw new InputError('Статус пробного меняется в заявке.');
         const at=body.at ?? slot.at;
         if (at!==slot.at) {
           if (!Number.isSafeInteger(at) || at<=Date.now() || at>Date.now()+366*86400000 || slot.lesson_status==='done') throw new InputError('Для переноса выберите будущую дату.');
           if (get('SELECT 1 FROM slots WHERE id<>? AND teacher=? AND at<? AND at+minutes*60000>?',id,slot.teacher,at+slot.minutes*minute,at)) throw new InputError('Новое время пересекается с другим занятием.',409);
         }
-        run('UPDATE slots SET at=?,meeting=?,lesson_status=? WHERE id=?',at,meeting,body.completed===true?'done':slot.lesson_status,id);
+        run('UPDATE slots SET at=?,meeting=?,lesson_status=? WHERE id=?',at,meeting ?? slot.meeting,body.completed===true?'done':slot.lesson_status,id);
+        if (slot.lead_id && at!==slot.at) queueLesson(slot.lead_id,slot.id);
       });
     },
     setLead(actor, id, body) {
+      adminOnly(actor);
       transaction(()=>{
         const lead=get('SELECT * FROM leads WHERE id=?',id);
-        const admin=actor.role==='admin';
-        if (!lead || (!admin && lead.teacher!==actor.login)) throw new InputError('Заявка не найдена.',404);
-        if (!Object.hasOwn(statuses,body.status) || (!admin && !['booked','attended'].includes(body.status))) throw new InputError('Недоступный статус.');
-        let teacher=admin && Object.hasOwn(body,'teacher') ? body.teacher || null : lead.teacher;
-        const slotId=admin && Object.hasOwn(body,'slot') ? Number(body.slot) || null : lead.slot;
-        const slot=slotId && body.status!=='closed' ? freeSlot(slotId,lead.program,id) : null;
+        if (!lead) throw new InputError('Заявка не найдена.',404);
+        if (!Object.hasOwn(statuses,body.status)) throw new InputError('Недоступный статус.');
+        let teacher=Object.hasOwn(body,'teacher') ? body.teacher || null : lead.teacher;
+        const slotId=Object.hasOwn(body,'slot') ? Number(body.slot) || null : lead.slot;
+        const slot=slotId && body.status!=='closed' ? freeSlot(slotId,lead.program,lead.subject,id) : null;
         if (slotId && !slot && body.status!=='closed') throw new InputError('Время заняли или оно уже прошло. Выберите другое.',409);
         if (slot && teacher && slot.teacher!==teacher) throw new InputError('Выбранное время принадлежит другому преподавателю.');
         if (slot) teacher=slot.teacher;
@@ -309,7 +328,8 @@ export function openStore(path) {
         }
         if (body.status==='booked' && !slot) throw new InputError('Чтобы назначить пробный, выберите время.');
         const status=slot && ['new','contacted'].includes(body.status) ? 'booked' : body.status;
-        run('UPDATE leads SET status=?,teacher=?,slot=? WHERE id=?',status,teacher,slot?.id ?? null,id);
+        run("UPDATE leads SET status=?,teacher=?,slot=?,trial_finished=CASE WHEN ?='attended' THEN coalesce(trial_finished,?) ELSE trial_finished END WHERE id=?",
+          status,teacher,slot?.id ?? null,status,Date.now(),id);
         if (slot && slot.id!==lead.slot && status==='booked') queueLesson(id,slot.id);
         if (!slot) run('DELETE FROM lesson_notifications WHERE lead=?',id);
       });
@@ -337,12 +357,13 @@ export function openStore(path) {
           return {id:alreadySaved.id,slot:alreadySaved.slot,duplicate:true,booking:booking(alreadySaved.slot ? get(slotSelect+' WHERE slots.id=?',alreadySaved.slot) : null)};
         }
         if ((wanted!==null && (!Number.isSafeInteger(wanted) || wanted<=Date.now() || wanted>Date.now()+60*86400000)) ||
-            (options.requireIdentity && slot===null && wanted===null)) throw new InputError('Выберите будущую дату и время по Москве.');
-        const selected = slot === null ? null : freeSlot(slot,program.id);
+            (options.requireIdentity && !options.allowPreference && slot===null && wanted===null)) throw new InputError('Выберите будущую дату и время по Москве.');
+        const selected = slot === null ? null : freeSlot(slot,program.id,body.subject);
         if (slot !== null && !selected) throw new InputError('Это время уже занято. Выберите другое или оставьте заявку на подбор.',409);
         const id = randomUUID().replaceAll('-','').slice(0,12);
-        run('INSERT INTO leads(id,request_key,created,source,role,grade,program,program_title,subject,contact,plan,chat,consent_version,slot,teacher,status,full_name,requested_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-          id,key,Date.now(),source,body.role,grade,program.id,program.title,body.subject,contact,plan,options.chat || null,'trial-v1',slot,selected?.teacher || null,slot ? 'booked' : 'new',name,wanted);
+        const qualifications=options.qualification ?? {};
+        run('INSERT INTO leads(id,request_key,created,source,role,grade,program,program_title,subject,contact,plan,chat,consent_version,slot,teacher,status,full_name,requested_at,qualification) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          id,key,Date.now(),source,body.role,grade,program.id,program.title,body.subject,contact,plan,options.chat || null,'trial-v1',slot,selected?.teacher || null,slot ? 'booked' : 'new',name,wanted,JSON.stringify(qualifications));
         if (options.notify) run('INSERT INTO notifications VALUES (?)',id);
         if (selected) queueLesson(id,selected.id);
         return { id,slot,duplicate:false,booking:booking(selected) };
@@ -356,9 +377,9 @@ export function openStore(path) {
       run('DELETE FROM conversations WHERE changed<=?',Date.now()-86400000);
       run('INSERT INTO conversations VALUES (?,?,?) ON CONFLICT(chat) DO UPDATE SET payload=excluded.payload,changed=excluded.changed',chat,JSON.stringify(data),Date.now());
     },
-    notifications: () => list('SELECT leads.id,program_title,subject,grade,requested_at,slots.at FROM notifications JOIN leads ON leads.id=notifications.lead LEFT JOIN slots ON slots.id=leads.slot LIMIT 10'),
+    notifications: () => list('SELECT leads.id,program_title,leads.subject,grade,requested_at,qualification,slots.at FROM notifications JOIN leads ON leads.id=notifications.lead LEFT JOIN slots ON slots.id=leads.slot LIMIT 10'),
     clearNotification: id => run('DELETE FROM notifications WHERE lead=?',id),
-    lessonNotifications: () => list(`SELECT leads.id,slots.id AS slot,subject,grade,slots.at,staff_profiles.telegram_id
+    lessonNotifications: () => list(`SELECT leads.id,slots.id AS slot,leads.subject,grade,slots.at,staff_profiles.telegram_id
       FROM lesson_notifications AS pending JOIN leads ON leads.id=pending.lead AND leads.slot=pending.slot
       JOIN slots ON slots.id=pending.slot JOIN staff_profiles ON staff_profiles.login=slots.teacher
       WHERE staff_profiles.telegram_id IS NOT NULL AND slots.at>? LIMIT 10`,Date.now()),

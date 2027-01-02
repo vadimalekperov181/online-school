@@ -16,7 +16,7 @@ export function telegramTrial(store,send,{appUrl,enabled}) {
     const source=selection.source ?? 'app';
     const programs=store.catalog().programs;
     const slots=programs.flatMap(program=>
-      store.availableSlots(program.id).slice(0,4).map(({id,at})=>[program.id,id,at])
+      store.availableSlots(program.id).slice(0,8).map(({id,at,subject})=>subject?[program.id,id,at,subject]:[program.id,id,at])
     ).sort((a,b)=>a[2]-b[2]).slice(0,24);
     url.searchParams.set('form',requestKey);
     url.searchParams.set('from',source);

@@ -7,6 +7,7 @@ import { changeJourney,newJourney,renderJourney } from '../shared/journey.mjs';
 import { openStore } from '../server/store.mjs';
 import { createBot } from '../server/telegram.mjs';
 import { telegramIdentity } from '../server/telegram-auth.mjs';
+import { sendCampaign } from '../server/telegram-campaigns.mjs';
 
 const admin = {login:'owner',role:'admin',name:'Администратор'};
 const teacher = {login:'tutor',role:'teacher',name:'Преподаватель'};
@@ -56,7 +57,8 @@ test('slot reservation and lead creation are atomic and retryable', () => {
   store.setUser({...teacher,password:'local-test-password'});
   const at=Date.now()+86400000;
   store.saveSlot(admin,{teacher:teacher.login,program:'oge',at});
-  assert.throws(()=>store.saveSlot(teacher,{program:'ege',at:at+10*60000}),/пересекающееся/);
+  assert.throws(()=>store.saveSlot(teacher,{program:'ege',at:at+10*60000}),{status:403});
+  assert.throws(()=>store.saveSlot(admin,{teacher:teacher.login,program:'ege',at:at+10*60000}),/пересекающееся/);
   const [slot]=store.availableSlots('oge');
   const body={...adult,slot:slot.id,requestKey:randomUUID()};
   const result=store.submit(body,'telegram',{notify:true});
@@ -66,8 +68,8 @@ test('slot reservation and lead creation are atomic and retryable', () => {
   assert.equal(store.notifications()[0].id,result.id);
   assert.equal(store.office(admin).leads[0].contact,'+70000000000');
   assert.equal(store.office(teacher).leads[0].contact,undefined);
-  assert.throws(()=>store.removeSlot(teacher,slot.id),{status:409});
-  assert.throws(()=>store.setLead(teacher,result.id,{status:'paid'}),/Недоступный статус/);
+  assert.throws(()=>store.removeSlot(teacher,slot.id),{status:403});
+  assert.throws(()=>store.setLead(teacher,result.id,{status:'paid'}),{status:403});
   store.setLead(admin,result.id,{status:'closed'});
   assert.equal(store.availableSlots('oge').length,1);
   store.close();
@@ -86,14 +88,8 @@ test('admin can publish changes to the common catalog while teacher cannot', () 
   assert.equal(next.programs.some(program=>program.id==='base'),false);
   assert.equal(next.programs.at(-1).title,'Новая услуга');
   assert.equal(next.plans[0].price,4200);
-  store.saveProgram(teacher,{title:'Черновик',level:'9 класс',grades:[9],subjects:['Геометрия'],description:'Практика',active:true});
-  const draft=store.office(teacher).programs.find(program=>program.title==='Черновик');
-  assert.equal(draft.owner,teacher.login);
-  assert.equal(draft.active,false);
-  assert.equal(store.catalog().programs.some(program=>program.id===draft.id),false);
-  store.saveProgram(admin,{...draft,active:true});
-  assert.equal(store.catalog().programs.find(program=>program.id===draft.id).owner,undefined);
-  assert.throws(()=>store.saveProgram(teacher,{...draft,title:'Правка'}),{status:403});
+  assert.throws(()=>store.saveProgram(teacher,{title:'Черновик',level:'9 класс',grades:[9],subjects:['Геометрия'],description:'Практика',active:true}),{status:403});
+  assert.throws(()=>store.saveProgram(teacher,{...programs[0],title:'Правка'}),{status:403});
   store.close();
 });
 
@@ -110,21 +106,27 @@ test('Telegram handles start, callbacks, phone ownership and persistent lead', a
   await bot.handle({message:{...message,text:'/start january'}});
   assert.equal(sent.at(-1).reply_markup.inline_keyboard.at(-1)[0].web_app.url,appUrl);
   assert.doesNotMatch(sent.at(-1).text,/январский набор/i);
-  for (const label of ['Записаться на пробный','Я родитель','9 класс','Подготовка к ОГЭ','Математика','Подберите время для меня','Согласен, продолжить']) {
+  const tap=async label=>{
     const buttons=sent.at(-1).reply_markup.inline_keyboard.flat();
     const button=buttons.find(item=>item.text===label);
     assert.ok(button,label);
     await bot.handle({callback_query:{id:randomUUID(),data:button.callback_data,message}});
-  }
+  };
+  for (const label of ['Записаться на пробный','Для ребёнка','Математика','9','Есть пробелы','Вечер','Telegram','Подобрать преподавателя','Подберите время для меня','Согласен, продолжить']) await tap(label);
+  await bot.handle({message:{...message,text:'Алексеева Мария Игоревна'}});
   assert.equal(sent.at(-1).reply_markup.keyboard[0][0].request_contact,true);
   await bot.handle({message:{...message,contact:{phone_number:'+70000000000',user_id:102}}});
-  assert.match(sent.at(-1).text,/своим контактом/);
+  assert.match(sent.at(-1).text,/свой телефон/);
   assert.equal(store.office(admin).leads.length,0);
   await bot.handle({message:{...message,contact:{phone_number:'+70000000000',user_id:101}}});
+  assert.equal(store.office(admin).leads.length,0);
+  await tap('Отправить заявку');
   assert.match(sent.at(-1).text,/Заявка №[a-f0-9]+ принята/);
   assert.equal(store.office(admin).leads[0].source,'january');
+  assert.deepEqual(JSON.parse(store.office(admin).leads[0].qualification),{level:'gaps',time:'evening',channel:'telegram',entry:'math'});
   await bot.notify();
   assert.equal(sent.at(-1).chat_id,'777');
+  assert.match(sent.at(-1).text,/есть пробелы · вечером · Telegram/);
   assert.equal(store.notifications().length,0);
   store.close();
 });
@@ -201,7 +203,8 @@ test('CRM creates teachers, assigns trial appointments and prevents overlapping 
   assert.equal(store.office(teacher).leads[0].contact,undefined);
   assert.equal(store.availableSlots('oge').length,0);
   const appointment=store.office(teacher).slots.find(item=>item.kind==='lesson');
-  store.updateLesson(teacher,{id:appointment.id,completed:true});
+  assert.throws(()=>store.updateLesson(teacher,{id:appointment.id,completed:true}),{status:403});
+  store.updateLesson(admin,{id:appointment.id,completed:true});
   assert.equal(store.office(teacher).slots.find(item=>item.id===appointment.id).lesson_status,'done');
   store.close();
 });
@@ -325,5 +328,102 @@ test('requested time stays pending and old sample forms cannot create working le
   await bot.notify();
   assert.match(sent.at(-1).text,/новый пробный урок/);
   assert.equal(sent.at(-1).chat_id,'182');
+  store.close();
+});
+
+test('lesson subject, read-only teacher schedule, rescheduling and cancellation preserve the learner',()=>{
+  const store=openStore(':memory:');
+  store.setUser({...teacher,password:'fixture-teaching-password'});
+  const at=Date.now()+86400000;
+  store.saveSlot(admin,{teacher:teacher.login,program:'oge',subject:'Русский язык',at});
+  const [slot]=store.availableSlots('oge','Русский язык');
+  assert.equal(store.availableSlots('oge','Математика').length,0);
+  assert.equal(store.office(teacher).slots.length,0);
+  assert.throws(()=>store.submit({...adult,requestKey:randomUUID(),slot:slot.id}),{status:409});
+  const {id}=store.submit({...adult,subject:'Русский язык',requestKey:randomUUID(),slot:slot.id},'telegram',{chat:'100'});
+  assert.equal(store.office(teacher).slots.length,1);
+  assert.throws(()=>store.updateLesson(teacher,{id:slot.id,at:at+86400000}),{status:403});
+  store.updateLesson(admin,{id:slot.id,at:at+86400000});
+  assert.equal(store.receiptForChat('100').booking.at,at+86400000);
+  store.removeSlot(admin,slot.id,true);
+  assert.equal(store.office(teacher).slots.length,0);
+  assert.equal(store.office(admin).leads[0].id,id);
+  assert.equal(store.office(admin).leads[0].status,'contacted');
+  store.close();
+});
+
+test('payment, visit and student data remain scoped to the chat',()=>{
+  const store=openStore(':memory:');
+  const {id}=store.submit({...adult,requestKey:randomUUID()},'telegram',{chat:'101'});
+  store.setUser({...teacher,password:'fixture-teaching-password'});
+  store.setLead(admin,id,{status:'contacted',teacher:teacher.login});
+  const now=Date.now(),lessonAt=now+86400000;
+  const until=new Date(now+5*86400000).toISOString().slice(0,10);
+  store.learning.update(admin,id,{stage:'active',topic:'Дроби',completed:3,total:10,homework:'Решить пример 4'},now);
+  store.learning.payment(admin,id,{key:'example-payment-1',amount:3990,credits:4,until},now);
+  store.learning.payment(admin,id,{key:'example-payment-1',amount:3990,credits:4,until},now);
+  store.saveSlot(admin,{teacher:teacher.login,program:'oge',subject:'Математика',at:lessonAt,kind:'lesson',title:'Дроби',minutes:60,student:id});
+  const slot=store.office(admin).slots[0].id;
+  assert.equal(store.learning.student('102',id),null);
+  assert.throws(()=>store.learning.respond('102',id,slot,'no'),{status:404});
+  store.learning.respond('101',id,slot,'yes',now);
+  assert.equal(store.office(admin).slots[0].attendance_response,'yes');
+  store.learning.attendance(admin,id,slot,'attended',now+2*86400000);
+  const data=store.learning.student('101',id);
+  assert.equal(data.remaining,3);
+  assert.equal(data.streak,1);
+  assert.equal(data.payments.length,1);
+  assert.equal(store.learning.roster(admin)[0].remaining,3);
+  assert.equal(store.learning.report(now-1).paid.amount,3990);
+  assert.equal(data.info.homework,'Решить пример 4');
+  assert.throws(()=>store.learning.payment(teacher,id,{amount:1,credits:1,until}),{status:403});
+  store.close();
+});
+
+test('campaign queue requires opt-in, respects Moscow deadline and deduplicates daily sends',async()=>{
+  const store=openStore(':memory:');
+  const campaigns=store.campaigns;
+  const now=Date.parse('2027-01-03T13:00:00Z');
+  const data={message:'Приглашаем на пробный урок.',photo:'fixture-telegram-file-id',sendAt:'18:00',end:'2027-01-04',includeOffers:false};
+  campaigns.save(admin,data);
+  campaigns.subscribe('102',true,now);
+  campaigns.subscribe('103',true,now);
+  campaigns.setDaily(admin,true,store.catalog(),'sample_school_bot',now);
+  campaigns.schedule(store.catalog(),'sample_school_bot',now+3600000);
+  assert.equal(campaigns.next(now+3600000),null);
+  campaigns.schedule(store.catalog(),'sample_school_bot',now+2*3600000);
+  campaigns.subscribe('103',false);
+  const delivery=campaigns.next(now+2*3600000);
+  assert.equal(delivery.chat,'102');
+  const calls=[];
+  await sendCampaign(async(method,body)=>calls.push({method,body}),delivery.chat,delivery);
+  assert.equal(calls[0].method,'sendPhoto');
+  assert.match(calls[0].body.caption,/stopoffers/);
+  campaigns.finish(delivery,'sent');
+  assert.equal(campaigns.next(now+2*3600000),null);
+  assert.throws(()=>campaigns.sendToday(admin,store.catalog(),'sample_school_bot',now+2*3600000),{status:409});
+  assert.throws(()=>campaigns.save(teacher,data),{status:403});
+  campaigns.schedule(store.catalog(),'sample_school_bot',now+3*86400000);
+  assert.equal(campaigns.next(now+3*86400000),null);
+  assert.equal(campaigns.dashboard(admin).history[0].skipped,1);
+  store.close();
+});
+
+test('lesson reminder selects the right window and respects the student pause',()=>{
+  const store=openStore(':memory:');
+  store.setUser({...teacher,password:'fixture-teaching-password'});
+  const now=Date.now();
+  store.saveSlot(admin,{teacher:teacher.login,program:'oge',subject:'Математика',at:now+23*3600000});
+  const [slot]=store.availableSlots('oge','Математика');
+  const {id}=store.submit({...adult,requestKey:randomUUID(),slot:slot.id},'telegram',{chat:'101'});
+  const first=store.learning.due(now).find(job=>job.lead===id);
+  assert.match(first.key,/:day$/);
+  assert.equal(first.slot.id,slot.id);
+  assert.equal(store.learning.claim(first.key,now),true);
+  assert.equal(store.learning.claim(first.key,now),false);
+  const soon=store.learning.due(now+22.5*3600000).find(job=>job.lead===id);
+  assert.match(soon.key,/:soon$/);
+  store.learning.mute('101',true);
+  assert.equal(store.learning.due(now+22.5*3600000).some(job=>job.lead===id),false);
   store.close();
 });

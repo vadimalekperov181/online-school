@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { money,seasonNames,slotDate,statuses } from '../shared/catalog.mjs';
+import { money,palettes,seasonNames,slotDate,statuses } from '../shared/catalog.mjs';
 import { InputError } from './store.mjs';
+import { campaignDesk } from './telegram-campaigns.mjs';
 
 const staffButton=(text,data)=>[{text,callback_data:'staff:'+data}];
 const back=staffButton('В кабинет','menu');
@@ -16,7 +17,8 @@ const parseTime=value=>{
   return time;
 };
 
-export function createStaffDesk(store,api,send,staffUrl,publishPages) {
+export function createStaffDesk(store,api,send,staffUrl,publishPages,botName) {
+  const mail=campaignDesk(store,api,botName);
   const drafts=new Map();
   const reply=(chat,text,rows=[])=>send(chat,text,rows.length ? {inline_keyboard:rows} : undefined);
   const ask=(chat,action,text,id='')=>{
@@ -25,8 +27,8 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
     return reply(chat,text,[back]);
   };
   const menu=(chat,actor)=>{
-    const buttons=[staffButton('Заявки','leads'),staffButton('Расписание','agenda')];
-    if (actor.role==='admin') buttons.push(staffButton('Преподаватели','teachers'),staffButton('Программы и услуги','programs'),staffButton('Тарифы','plans'),staffButton('Акции','promotions'),staffButton('Сезон оформления','seasons'));
+    const buttons=[staffButton('Расписание','agenda')];
+    if (actor.role==='admin') buttons.push(staffButton('Заявки','leads'),staffButton('Преподаватели','teachers'),staffButton('Программы и услуги','programs'),staffButton('Тарифы','plans'),staffButton('Акции','promotions'),staffButton('Рассылка','campaign'),staffButton('Оформление','appearance'));
     if (actor.role==='admin' && publishPages) buttons.push(staffButton('Опубликовать витрину','publish'));
     if (staffUrl) buttons.push([{text:'Открыть веб-кабинет',web_app:{url:staffUrl}}]);
     return reply(chat,actor.role==='admin'?'Управление школой':'Кабинет преподавателя',buttons);
@@ -43,9 +45,10 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
         break;
       }
       case 'promo': {
-        if (fields.length<2 || fields.length>3) throw new InputError('Отправьте название, условия и дату окончания через знак |.');
-        const [title,description,end='']=fields;
-        store.savePromotion(actor,{title,description,end,active:true});
+        if (fields.length<2 || fields.length>6) throw new InputError('Отправьте название, условия, дату окончания, код тарифа, процент и период через знак |.');
+        const [title,description,end='',plan='',discount='',period='']=fields;
+        const previous=store.office(actor).promotions.find(promo=>promo.id===draft.id);
+        store.savePromotion(actor,{...previous,title,description,end,plan,discount,firstMonth:period==='1',active:previous?.active ?? true});
         break;
       }
       case 'teacher': {
@@ -62,8 +65,27 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
         break;
       }
       case 'window': {
-        const [teacher,program,date]=actor.role==='admin' ? fields : [actor.login,...fields];
-        store.saveSlot(actor,{teacher,program,at:parseTime(date)});
+        const [teacher,program,subject,date]=fields;
+        store.saveSlot(actor,{teacher,program,subject,at:parseTime(date)});
+        break;
+      }
+      case 'lesson': {
+        const [teacher,program,subject,date,title,minutes,meeting,student]=fields;
+        store.saveSlot(actor,{teacher,program,subject,at:parseTime(date),kind:'lesson',title,minutes,meeting,student});
+        break;
+      }
+      case 'move': {
+        store.updateLesson(actor,{id:Number(draft.id),at:parseTime(text)});
+        break;
+      }
+      case 'school-name': {
+        store.saveBrand(actor,{...store.office(actor).brand,name:text});
+        break;
+      }
+      case 'school-copy': {
+        if (fields.length!==2) throw new InputError('Отправьте заголовок и текст первого экрана через знак |.');
+        const [headline,tagline]=fields;
+        store.saveBrand(actor,{...store.office(actor).brand,headline,tagline});
         break;
       }
       default: return false;
@@ -80,6 +102,32 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
     const lead=data.leads.find(item=>item.id===id);
     drafts.delete(chat);
     if (section==='menu') return menu(chat,actor);
+    if (!admin && section!=='agenda') return reply(chat,'Расписание доступно в вашем кабинете.',[staffButton('Мои уроки','agenda'),back]);
+    if (section==='campaign') {
+      const current=mail.screen(actor);
+      return reply(chat,current.text,[...current.rows,back]);
+    }
+    if (section==='campaign-edit') return ask(chat,'campaign-edit','Отправьте текст рассылки или фото с подписью. Текст до 480 символов. Чтобы убрать изображение, напишите «Без фото».');
+    if (section==='campaign-time') return ask(chat,'campaign-time','Отправьте время (мск) и последний день через |. Формат: 18:00 | ГГГГ-ММ-ДД');
+    if (section==='campaign-preview') {
+      await mail.preview(chat,actor);
+      return reply(chat,'Предпросмотр открыт в этом чате.',[staffButton('К рассылке','campaign')]);
+    }
+    if (section==='campaign-send') return reply(chat,'Поставить сегодняшнее сообщение в очередь для подписчиков акций?',[
+      staffButton('Подтвердить отправку','campaign-confirm'),staffButton('К рассылке','campaign')
+    ]);
+    if (section==='campaign-confirm') {
+      const count=store.campaigns.sendToday(actor,store.catalog(),botName);
+      return reply(chat,`В очереди получателей: ${count}.`,[staffButton('К рассылке','campaign')]);
+    }
+    if (section==='campaign-daily') return reply(chat,'Включить ежедневную отправку подписчикам по указанному времени и до даты окончания?',[
+      staffButton('Включить расписание','campaign-enable'),staffButton('К рассылке','campaign')
+    ]);
+    if (section==='campaign-enable' || section==='campaign-pause') {
+      const on=section==='campaign-enable';
+      store.campaigns.setDaily(actor,on,store.catalog(),botName);
+      return reply(chat,on?'Расписание включено.':'Расписание приостановлено.',[staffButton('К рассылке','campaign')]);
+    }
     if (section==='publish' && admin && publishPages) {
       return reply(chat,'Опубликовать текущий каталог, цены, акции, оформление и открытые профили преподавателей?',[staffButton('Да, опубликовать','publish-confirm'),back]);
     }
@@ -101,7 +149,7 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
       ]);
     }
     if (section==='times' && admin && lead) {
-      const windows=data.slots.filter(slot=>slot.kind==='trial' && slot.program===lead.program && !slot.lead_id && slot.at>Date.now()).sort((a,b)=>a.at-b.at).slice(0,10);
+      const windows=data.slots.filter(slot=>slot.kind==='trial' && slot.program===lead.program && (!slot.subject || slot.subject===lead.subject) && !slot.lead_id && slot.at>Date.now()).sort((a,b)=>a.at-b.at).slice(0,10);
       return reply(chat,windows.length?'Выберите преподавателя и время.':'Свободных окон для этой программы пока нет.',[
         ...windows.map(slot=>staffButton(atLabel(slot.at)+' · '+slot.teacher_name,'assign:'+id+':'+slot.id)),back
       ]);
@@ -116,12 +164,28 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
     }
     if (section==='agenda' || (section==='schedule' && admin)) {
       const lessons=data.slots.filter(slot=>(section==='agenda' || slot.teacher===id) && slot.at>=Date.now()).sort((a,b)=>a.at-b.at).slice(0,14);
-      const lines=lessons.map(slot=>`${atLabel(slot.at)} · ${slot.title || data.programs.find(item=>item.id===slot.program)?.title || slot.program}\n${slot.teacher_name} · ${slot.lead_id || slot.kind==='lesson'?'занятие':'свободное окно'}`);
-      return reply(chat,lines.length?lines.join('\n\n'):'Предстоящих занятий пока нет.',[staffButton('Добавить окно','window'),back]);
+      const lines=lessons.map(slot=>{
+        const pupil=data.leads.find(item=>item.id===(slot.lead_id || slot.student_lead));
+        return `${atLabel(slot.at)} · ${slot.title || slot.subject || pupil?.subject || data.programs.find(item=>item.id===slot.program)?.title || slot.program}\n${[pupil?.full_name,admin?slot.teacher_name:'',slot.lead_id || slot.kind==='lesson'?'занятие':'свободное окно',admin?'':slot.meeting].filter(Boolean).join(' · ')}`;
+      });
+      return reply(chat,lines.length?lines.join('\n\n'):'Предстоящих занятий пока нет.',admin ?
+        [...lessons.slice(0,8).map(slot=>staffButton(atLabel(slot.at)+' · '+slot.teacher_name,'slot:'+slot.id)),staffButton('Добавить окно','window'),staffButton('Добавить урок','lesson'),back] : [back]);
     }
-    if (section==='window') {
-      const programs=data.programs.filter(program=>program.active).map(program=>program.id+' — '+program.title).join('\n');
-      return ask(chat,'window',`Отправьте ${admin?'логин преподавателя | ':''}код программы | дата и время (мск).\nПример: ${admin?'tutor | ':''}oge | 12.01.2027 18:30\n\n${programs}`);
+    if (section==='window' || section==='lesson') {
+      const programs=data.programs.filter(program=>program.active).map(program=>program.id+' — '+program.subjects.join(', ')).join('\n');
+      return ask(chat,section,`Отправьте логин преподавателя | код программы | предмет | дата и время (ДД.ММ.ГГГГ чч:мм мск)${section==='lesson'?' | тема | минуты | ссылка (если есть) | номер заявки ученика (если есть)':''}.\n\n${programs}`);
+    }
+    const selectedSlot=['slot','move','remove','remove-confirm'].includes(section) && data.slots.find(item=>item.id===Number(id));
+    if (selectedSlot && section==='slot') {
+      return reply(chat,`${atLabel(selectedSlot.at)} · ${selectedSlot.teacher_name}\n${selectedSlot.subject || selectedSlot.title || 'Пробный урок'}`,[
+        staffButton('Перенести','move:'+id),staffButton('Убрать из расписания','remove:'+id),back
+      ]);
+    }
+    if (selectedSlot && section==='move') return ask(chat,'move','Отправьте новую дату и время по Москве в формате ДД.ММ.ГГГГ чч:мм.',id);
+    if (selectedSlot && section==='remove') return reply(chat,'Убрать занятие? Связанная заявка сохранится в списке администратора.',[staffButton('Подтвердить отмену','remove-confirm:'+id),back]);
+    if (selectedSlot && section==='remove-confirm') {
+      store.removeSlot(actor,Number(id),true);
+      return reply(chat,'Занятие убрано из расписания.',[staffButton('Расписание','agenda'),back]);
     }
     if (section==='teachers' && admin) return reply(chat,'Преподаватели и их расписание',[
       ...data.teachers.slice(0,12).map(person=>staffButton(person.name,'schedule:'+person.login)),
@@ -137,8 +201,29 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
       ...data.plans.map(plan=>staffButton(plan.name+' · '+money.format(plan.price)+' ₽','price:'+plan.id)),back
     ]);
     if (section==='price' && admin && data.plans.some(plan=>plan.id===id)) return ask(chat,'price','Введите новую цену в рублях за месяц.',id);
-    if (section==='promotions' && admin) return reply(chat,'Действующие акции\n'+(store.catalog().promotions.map(promo=>'• '+promo.title).join('\n') || 'Список пуст.'),[staffButton('Добавить объявление','promo'),back]);
-    if (section==='promo' && admin) return ask(chat,'promo','Отправьте название | условия | дата окончания (ГГГГ-ММ-ДД). Дату можно опустить.');
+    if (section==='promotions') return reply(chat,'Акции школы',[
+      ...data.promotions.slice(-14).reverse().map(promo=>staffButton((promo.active?'':'Скрыта · ')+promo.title,'promo-card:'+promo.id)),
+      staffButton('Добавить акцию','promo'),back
+    ]);
+    const promo=data.promotions.find(item=>item.id===id);
+    if (section==='promo-card' && promo) return reply(chat,[promo.title,promo.description,promo.end&&('До '+promo.end+' включительно'),promo.discount&&('Скидка '+promo.discount+'%'+(promo.firstMonth?' на первый месяц':''))].filter(Boolean).join('\n'),[
+      staffButton('Редактировать','promo:'+id),staffButton(promo.active?'Скрыть':'Показывать','promo-toggle:'+id),back
+    ]);
+    if (section==='promo-toggle' && promo) {
+      store.savePromotion(actor,{...promo,active:!promo.active});
+      return reply(chat,'Изменения сохранены.',[staffButton('К акции','promo-card:'+id),back]);
+    }
+    if (section==='promo' && (!id || promo)) return ask(chat,'promo',`Отправьте название | условия | дата окончания (ГГГГ-ММ-ДД) | код тарифа | % | 1 для скидки на первый месяц. Для объявления достаточно названия и условий.\n\n${data.plans.map(plan=>plan.id+' — '+plan.name).join('\n')}${promo?'\n\nТекущие поля:\n'+[promo.title,promo.description,promo.end,promo.plan,promo.discount || '',promo.firstMonth?'1':''].join(' | '):''}`,id);
+    if (section==='appearance') return reply(chat,'Оформление мини-приложения',[
+      staffButton('Сезон','seasons'),staffButton('Палитра','palettes'),staffButton('Название школы','school-name'),staffButton('Текст первого экрана','school-copy'),back
+    ]);
+    if (section==='school-name') return ask(chat,'school-name','Отправьте название школы.');
+    if (section==='school-copy') return ask(chat,'school-copy','Отправьте заголовок и текст первого экрана через знак |.');
+    if (section==='palettes') return reply(chat,'Выберите палитру.',[...Object.entries(palettes).map(([key,label])=>staffButton(label,'palette:'+key)),back]);
+    if (section==='palette' && Object.hasOwn(palettes,id)) {
+      store.saveBrand(actor,{...data.brand,palette:id});
+      return reply(chat,'Палитра сохранена.',[back]);
+    }
     if (section==='seasons' && admin) return reply(chat,'Выберите оформление витрины и мини-приложения.',[...Object.entries(seasonNames).map(([key,label])=>staffButton(label,'season:'+key)),back]);
     if (section==='season' && admin && Object.hasOwn(seasonNames,id)) {
       store.saveBrand(actor,{...data.brand,season:id});
@@ -167,13 +252,18 @@ export function createStaffDesk(store,api,send,staffUrl,publishPages) {
       return true;
     }
     const draft=drafts.get(chat);
-    if (!staffCallback && (!draft || draft.expires<Date.now() || !command || command.startsWith('/'))) {
+    if (!staffCallback && (!draft || draft.expires<Date.now() || (!command && !message.photo?.length) || command.startsWith('/'))) {
       if (command==='/cancel' || draft?.expires<Date.now()) drafts.delete(chat);
       return false;
     }
     try {
       if (staffCallback) await handleAction(chat,actor,callback.data);
-      else await handleDraft(chat,actor,draft,command);
+      else if (draft.action.startsWith('campaign-') && actor.role==='admin') {
+        if (draft.action==='campaign-time' && !command) throw new InputError('Отправьте время и дату текстом.');
+        mail.storeDraft(actor,message,draft.action);
+        drafts.delete(chat);
+        await reply(chat,'Черновик сохранён.',[staffButton('К рассылке','campaign')]);
+      } else if (command) await handleDraft(chat,actor,draft,command);
     } catch (error) {
       if (!(error instanceof InputError)) throw error;
       await reply(chat,error.message,[back]);

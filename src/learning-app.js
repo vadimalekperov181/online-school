@@ -8,10 +8,11 @@ import './trial-form.css';
 import { applyTheme,asset,esc,icon,paintIcons,request,wordmark } from './ui.js';
 import { loadCatalog } from './public-catalog.js';
 import { bookingTable,openBooking,receiptStorageKey } from './booking.js';
-import { seasonScenes,statuses } from '../shared/catalog.mjs';
+import { defaultBrand,seasonScenes,statuses } from '../shared/catalog.mjs';
 import { openAssistant } from './assistant-chat.js';
 import { miniContent,setupPractice } from './mini-content.js';
 import { attachTrialForm } from './trial-form.js';
+import { studentView } from './student-app.js';
 
 const root = document.querySelector('#school-app');
 const query = new URLSearchParams(location.search);
@@ -30,12 +31,14 @@ let grade = grades.includes(Number(query.get('grade'))) ? Number(query.get('grad
 const stops=[['Класс','graduation-cap'],['Предмет','book-open'],['Время','clock'],['Запись','clipboard-check']];
 const stepIndex={home:0,role:0,grade:0,program:1,subject:1,share:1,handoff:2,slot:2,consent:3,contact:3,done:4};
 const scene=seasonScenes[applyTheme(brand).key];
+const headline=brand.headline===defaultBrand.headline?'ОГЭ, ЕГЭ<span>и школьные предметы</span>':esc(brand.headline);
+const heroMessage=look=>brand.tagline===defaultBrand.tagline?look.mini:brand.tagline;
 document.title = 'Приложение · ' + brand.name;
 
-root.innerHTML = `<div class="learning-head" id="school-top"><header class="wrap site-header">${wordmark(brand,'#school-top')}<div class="mini-top-actions"><button class="button header-button" data-my-booking>${icon('calendar-days')} Моя запись</button></div></header></div>
+root.innerHTML = `<div class="learning-head" id="school-top"><header class="wrap site-header">${wordmark(brand,'#school-top')}<div class="mini-top-actions"><button class="button header-button" data-my-booking>${icon('calendar-days')} Моё обучение</button></div></header></div>
   <div class="learning-layout mini-layout wrap">
     <div class="learning-intro">
-      <div class="mini-hero"><div class="mini-hero-copy"><p class="mini-trial-chip">${icon('graduation-cap')} 8–11 классы</p><h1>ОГЭ, ЕГЭ<span>и школьные предметы</span></h1><p data-season-message>${scene.mini}</p><div class="mini-app-help"><a class="button button-lime" href="#booking">Записаться ${icon('arrow-right')}</a><button class="button mini-ask" data-assistant>${icon('message-circle')} Спросить Штриха</button></div></div>
+      <div class="mini-hero"><div class="mini-hero-copy"><p class="mini-trial-chip">${icon('graduation-cap')} 8–11 классы</p><h1>${headline}</h1><p data-season-message>${esc(heroMessage(scene))}</p><div class="mini-app-help"><a class="button button-lime" href="#booking">Записаться ${icon('arrow-right')}</a><button class="button mini-ask" data-assistant>${icon('message-circle')} Спросить Штриха</button></div></div>
         <div class="mini-art"><span aria-hidden="true">✷</span><img src="${asset('tiger-hero.webp')}" alt="" width="900" height="900" fetchpriority="high"></div></div>
     </div>
     <section class="learning-booking mini-journey" id="booking" aria-labelledby="booking-title">
@@ -46,12 +49,13 @@ root.innerHTML = `<div class="learning-head" id="school-top"><header class="wrap
       </div>
       ${fullForm?'':`<div class="learning-grades" role="group" aria-label="Класс">${grades.map(value=>`<button class="button" data-grade="${value}" aria-pressed="${value === grade}"><strong>${value}</strong><span>класс</span></button>`).join('')}</div>`}
       <div id="app-wizard"></div>
+      ${!fullForm && botName?`<a class="button outline mini-chat-book" data-open-bot href="https://t.me/${esc(botName)}?start=enroll">${icon('message-circle')} Записаться в чате</a>`:''}
     </section>
   </div>
   <nav class="mini-jump wrap" aria-label="Разделы мини-приложения"><a href="#practice">Разминка</a><a href="#results">Результаты</a>${programs.length?'<a href="#programs">Программы</a>':''}${catalog.plans.length?'<a href="#plans">Тарифы</a>':''}<a href="#questions">Вопросы</a></nav>
   ${miniContent(catalog)}
   <dialog class="question-dialog" aria-labelledby="helper-title"></dialog>
-  <dialog class="mini-receipt" aria-labelledby="receipt-title"><div class="chat"><header class="chat-header"><div><h2 id="receipt-title">Моя запись</h2></div><button class="icon-button" data-close-receipt aria-label="Закрыть">${icon('x')}</button></header><div class="chat-body my-booking" role="status"></div></div></dialog>`;
+  <dialog class="mini-receipt" aria-labelledby="receipt-title"><div class="chat"><header class="chat-header"><div><h2 id="receipt-title">Моё обучение</h2></div><button class="icon-button" data-close-receipt aria-label="Закрыть">${icon('x')}</button></header><div class="chat-body my-booking"></div></div></dialog>`;
 setupPractice(root.querySelector('#practice'));
 const wizard = document.querySelector('#app-wizard');
 const map = root.querySelector('.mini-map');
@@ -61,7 +65,7 @@ const helper = root.querySelector('.question-dialog');
 const bookingTitle = root.querySelector('#booking-title');
 function refreshTheme() {
   const message=root.querySelector('[data-season-message]');
-  if (message) message.textContent=seasonScenes[applyTheme(brand).key].mini;
+  if (message) message.textContent=heroMessage(seasonScenes[applyTheme(brand).key]);
 }
 window.setInterval(refreshTheme,60000);
 document.addEventListener('visibilitychange',refreshTheme);
@@ -126,12 +130,16 @@ root.addEventListener('click',async event => {
   if ('myBooking' in button.dataset) {
     const card=root.querySelector('.my-booking');
     button.disabled=true;
-    card.textContent='Проверяем запись…';
+    card.textContent='Загружаем обучение…';
     receipt.showModal();
     try {
+      if (telegram?.initData && (live || catalog.backend)) {
+        await showStudent();
+        return;
+      }
       const key=localStorage.getItem(receiptStorageKey);
       if (!key || !(live || catalog.backend)) {
-        card.innerHTML=botName ? `<p>Если вы оставили заявку в Telegram, откройте бота и отправьте /my. Бот покажет статус, время и преподавателя, если занятие назначено.</p><a class="button outline" data-open-bot href="https://t.me/${esc(botName)}">Проверить в Telegram</a>` :
+        card.innerHTML=botName ? `<p>Откройте личный чат, чтобы посмотреть свои занятия, задания и оплаты.</p><a class="button primary" data-open-bot href="https://t.me/${esc(botName)}?start=study">Открыть моё обучение</a>` :
           '<p>На этом устройстве пока нет сохранённых заявок.</p>';
         return;
       }
@@ -141,7 +149,19 @@ root.addEventListener('click',async event => {
     finally {button.disabled=false;}
   }
 });
-receipt.addEventListener('click',event=>{
+async function showStudent(id) {
+  const card=root.querySelector('.my-booking');
+  const data=await request('student',{initData:telegram.initData,id},undefined,catalog.backend);
+  card.innerHTML=studentView(data);
+  paintIcons();
+  if (id) card.querySelector('[data-student-id]')?.focus();
+}
+receipt.addEventListener('change',async event=>{
+  if (!event.target.matches('[data-student-id]')) return;
+  try {await showStudent(event.target.value);}
+  catch (error) {root.querySelector('.my-booking').textContent=error.message;}
+});
+root.addEventListener('click',event=>{
   const link=event.target.closest('[data-open-bot]');
   if (link && telegram?.initData && telegram.openTelegramLink) {
     event.preventDefault();

@@ -1,10 +1,15 @@
 import { schoolDate,slotDate,sources,statuses } from '../shared/catalog.mjs';
 import { esc,icon,option } from './ui.js';
+import { quizChannel,quizLevel,quizTime } from '../shared/qualification.mjs';
 
 const when = value => value ? slotDate.format(new Date(value))+' мск' : '—';
 const personName = (data,login) => data.teachers.find(item=>item.login===login)?.name || '—';
-const slotName = (data,slot) => slot.title || data.programs.find(item=>item.id===slot.program)?.title || slot.program;
+const slotName = (data,slot) => slot.title || slot.subject || data.leads.find(item=>item.id===slot.lead_id)?.subject || data.programs.find(item=>item.id===slot.program)?.title || slot.program;
 const teacherLabel = person => person.name+' · '+person.login;
+const contextFor=lead=>{
+  const data=JSON.parse(lead.qualification || '{}');
+  return [quizLevel[data.level],quizTime[data.time],quizChannel[data.channel]].filter(Boolean).join(' · ');
+};
 
 function table(label,headers,rows,empty) {
   if (!rows.length) return `<p class="empty">${empty}</p>`;
@@ -17,9 +22,10 @@ function metrics(items) {
 }
 
 function leadEditor(data,lead,admin) {
-  const choices=data.slots.filter(slot=>slot.kind==='trial' && slot.program===lead.program && (slot.id===lead.slot || (!slot.lead_id && slot.at>Date.now())));
+  const choices=data.slots.filter(slot=>slot.kind==='trial' && slot.program===lead.program && (!slot.subject || slot.subject===lead.subject) && (slot.id===lead.slot || (!slot.lead_id && slot.at>Date.now())));
   return `<form class="panel edit-form" data-save="lead" data-id="${esc(lead.id)}">
     <h2 class="wide">${esc(lead.full_name || lead.subject)} · №${esc(lead.id)}</h2><p class="wide">${esc(lead.subject)} · ${lead.grade} класс${admin && lead.requested_at?' · Запрошено '+esc(when(lead.requested_at)):''}</p>
+    ${admin && contextFor(lead)?`<p class="wide">${esc(contextFor(lead))}</p>`:''}
     ${admin ? `<p class="wide"><strong>Контакт семьи</strong> ${esc(lead.contact)}</p><label>Преподаватель<select name="teacher">${option('','Выбрать по времени',lead.teacher)}${data.teachers.map(person=>option(person.login,person.name,lead.teacher)).join('')}</select></label>
     <label>Пробный урок<select name="slot">${option('','Без времени',lead.slot)}${choices.map(slot=>option(slot.id,when(slot.at)+' · '+slot.teacher_name,lead.slot)).join('')}</select></label>` : ''}
     <label>Статус<select name="status">${Object.entries(statuses).filter(([key])=>admin || ['booked','attended',lead.status].includes(key)).map(([key,label])=>option(key,label,lead.status)).join('')}</select></label>
@@ -29,7 +35,7 @@ function leadEditor(data,lead,admin) {
 
 export function leadsView(data,admin,state) {
   const search=state.search.trim().toLowerCase();
-  const records=data.leads.filter(lead=>(!state.status || lead.status===state.status) && (!search || [lead.id,lead.full_name,lead.subject,lead.contact,lead.program_title].some(value=>String(value ?? '').toLowerCase().includes(search))));
+  const records=data.leads.filter(lead=>(!state.status || lead.status===state.status) && (!search || [lead.id,lead.full_name,lead.subject,lead.contact,lead.program_title,contextFor(lead)].some(value=>String(value ?? '').toLowerCase().includes(search))));
   const selected=data.leads.find(lead=>lead.id===state.lead);
   const rows=records.map(lead=>`<tr><th scope="row"><button class="button text-button" data-lead="${esc(lead.id)}">${esc(lead.full_name || 'Заявка №'+lead.id)}</button><small>№${esc(lead.id)}${lead.source ? ' · '+esc(sources[lead.source]) : ''}</small></th><td>${esc(lead.subject)}<small>${lead.grade} класс</small></td>
     ${admin ? `<td>${esc(lead.contact)}</td><td>${esc(personName(data,lead.teacher))}</td>` : ''}
@@ -41,16 +47,18 @@ export function leadsView(data,admin,state) {
     ${table('Заявки на пробный',['Ученик','Предмет',...(admin?['Телефон','Преподаватель']:[]),'Дата и время','Статус'],rows,'Заявок пока нет.')}`;
 }
 
-function scheduleRows(data,slots) {
+function scheduleRows(data,slots,admin=true) {
   return slots.map(slot=>{
     const regular=slot.kind==='lesson';
     const label=regular ? (slot.lesson_status==='done' ? 'Проведён' : 'Урок') : (slot.lead_id ? 'Пробный назначен' : 'Свободное окно');
     const who=slot.lead_id || slot.student_lead;
     const pupil=data.leads.find(lead=>lead.id===who);
-    return `<tr><th scope="row">${esc(when(slot.at))}<small>${slot.minutes} мин</small></th><td><strong>${esc(slotName(data,slot))}</strong><small>${esc(slot.teacher_name)}</small></td>
+    return `<tr><th scope="row">${esc(when(slot.at))}<small>${slot.minutes} мин</small></th><td><strong>${esc(slotName(data,slot))}</strong><small>${esc(admin?slot.teacher_name:slot.subject)}</small></td>
       <td><span class="crm-tag" data-state="${regular?(slot.lesson_status==='done'?'attended':'booked'):(slot.lead_id?'booked':'new')}">${label}</span>
-      ${who ? `<button class="button text-button" data-lead="${esc(who)}">${esc(pupil?.full_name || '№'+who)}</button>` : ''}</td>
-      <td><button class="button outline" data-lesson="${slot.id}">Открыть</button></td></tr>`;
+      ${who ? admin?`<button class="button text-button" data-lead="${esc(who)}">${esc(pupil?.full_name || '№'+who)}</button>`:`<small>${esc(pupil?.full_name || '№'+who)}</small>` : ''}
+      ${slot.attendance_response?`<small>${slot.attendance_response==='no'?'Просит связаться':'Подтвердил участие'}</small>`:''}</td>
+      <td>${admin?`<button class="button outline" data-lesson="${slot.id}">Открыть</button>`:
+        slot.meeting?`<a class="button outline" href="${esc(slot.meeting)}" target="_blank" rel="noopener noreferrer">Открыть урок</a>`:'—'}</td></tr>`;
   });
 }
 
@@ -62,21 +70,22 @@ function lessonEditor(data,slot) {
     ${slot.meeting ? `<a class="button outline" href="${esc(slot.meeting)}" target="_blank" rel="noopener noreferrer">Открыть урок ${icon('arrow-up-right')}</a>` : ''}
     ${slot.kind==='lesson' && slot.lesson_status!=='done' ? '<label class="line"><input type="checkbox" name="completed"> Отметить проведённым</label>' : ''}
     <button class="button primary">Сохранить урок</button>
-    ${slot.lead_id ? '' : `<button type="button" class="button outline" data-remove="${slot.id}">Убрать из расписания</button>`}
+    ${slot.at>Date.now() && slot.lesson_status!=='done'?`<button type="button" class="button outline" data-remove="${slot.id}">Убрать из расписания</button>`:''}
   </form>`;
 }
 
-function scheduleForm(data,admin,state) {
+function scheduleForm(data,state) {
   return `<form class="panel edit-form" data-save="slot">
     <h2>Добавить в расписание</h2>
-    ${admin ? `<label>Преподаватель<select name="teacher" required>${option('','Выберите',state.teacher)}${data.teachers.map(person=>option(person.login,teacherLabel(person),state.teacher)).join('')}</select></label>` : ''}
+    <label>Преподаватель<select name="teacher" required>${option('','Выберите',state.teacher)}${data.teachers.map(person=>option(person.login,teacherLabel(person),state.teacher)).join('')}</select></label>
     <label>Программа<select name="program" required>${data.programs.filter(program=>program.active).map(program=>option(program.id,program.title)).join('')}</select></label>
+    <label>Предмет<select name="subject" required></select></label>
     <label>Дата и время (мск)<input type="datetime-local" name="at" required></label>
     <label>Тип<select name="kind" data-lesson-kind>${option('trial','Свободное окно для пробного')}${option('lesson','Учебный урок')}</select></label>
     <div class="wide crm-extra" data-lesson-fields hidden>
       <label>Тема урока<input name="title" maxlength="100"></label>
       <label>Длительность<select name="minutes">${[30,45,60,90].map(minutes=>option(minutes,minutes+' мин',60)).join('')}</select></label>
-      <label>Ученик<select name="student">${option('','Без назначения')}${data.leads.filter(lead=>lead.teacher && lead.status!=='closed').map(lead=>`<option value="${esc(lead.id)}" data-student-teacher="${esc(lead.teacher)}" data-student-program="${esc(lead.program)}">${esc(lead.subject)} · №${esc(lead.id)}</option>`).join('')}</select></label>
+      <label>Ученик<select name="student">${option('','Без назначения')}${data.leads.filter(lead=>lead.teacher && lead.status!=='closed').map(lead=>`<option value="${esc(lead.id)}" data-student-teacher="${esc(lead.teacher)}" data-student-program="${esc(lead.program)}" data-student-subject="${esc(lead.subject)}">${esc(lead.full_name || lead.subject)} · №${esc(lead.id)}</option>`).join('')}</select></label>
     </div>
     <label>Ссылка на урок<input type="url" name="meeting" maxlength="500" placeholder="https://…"></label>
     <button class="button primary">${icon('plus')} Добавить</button>
@@ -84,10 +93,10 @@ function scheduleForm(data,admin,state) {
 }
 
 export function slotsView(data,admin,state) {
-  const selected=data.slots.find(slot=>slot.id===state.lesson);
+  const selected=admin && data.slots.find(slot=>slot.id===state.lesson);
   const records=[...data.slots].filter(slot=>(!state.teacher || slot.teacher===state.teacher) &&
     (state.day ? schoolDate.format(slot.at)===state.day : state.period==='all' || (state.period==='past' ? slot.at<Date.now() : slot.at>=Date.now()))).sort((a,b)=>a.at-b.at);
-  return `<div class="office-title"><div><h1>Расписание</h1><p>Пробные, учебные уроки и свободные окна</p></div></div>
+  return `<div class="office-title"><div><h1>${admin?'Расписание':'Мои уроки'}</h1><p>${admin?'Пробные, учебные уроки и свободные окна':'Назначенные занятия и ссылки на уроки'}</p></div></div>
     ${selected ? lessonEditor(data,selected) : ''}
     <form class="crm-filters" data-schedule-filter>
       ${admin ? `<label>Преподаватель<select name="teacher">${option('','Все преподаватели',state.teacher)}${data.teachers.map(person=>option(person.login,person.name,state.teacher)).join('')}</select></label>` : ''}
@@ -95,8 +104,8 @@ export function slotsView(data,admin,state) {
       <label>Конкретная дата (мск)<input name="day" type="date" value="${esc(state.day)}"></label>
       <button class="button outline">Показать</button>
     </form>
-    ${table('Расписание занятий',['Время','Занятие','Статус','Действие'],scheduleRows(data,records),'В расписании на этот период пока нет занятий.')}
-    ${scheduleForm(data,admin,state)}`;
+    ${table('Расписание занятий',['Время','Занятие','Статус',admin?'Действие':'Ссылка'],scheduleRows(data,records,admin),'В расписании на этот период пока нет занятий.')}
+    ${admin?scheduleForm(data,state):''}`;
 }
 
 function teacherForm(person={}) {

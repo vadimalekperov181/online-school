@@ -65,17 +65,18 @@ export function attachTrialForm(container,catalog,{query,telegram,live,onProgres
   async function updateWindows() {
     const sequence=++loadId;
     const key=container.querySelector('[name="subjectKey"]').value;
-    const program=key.split(':')[0];
+    const choice=choices(catalog,container.querySelector('[name="grade"]').value).find(item=>item.key===key);
+    const program=choice?.program;
     if (live && program) {
       let found=[];
-      try { found=await request('slots?program='+encodeURIComponent(program),undefined,undefined,catalog.backend); }
+      try { found=await request('slots?'+new URLSearchParams({program,subject:choice.subject}),undefined,undefined,catalog.backend); }
       catch { /* The family can request a time instead. */ }
       if (sequence!==loadId) return;
-      available=found.map(item=>[program,item.id,item.at]);
+      available=found.map(item=>[program,item.id,item.at,item.subject]);
     }
     if (sequence!==loadId || !container.querySelector('[name="slot"]')) return;
     const select=container.querySelector('[name="slot"]');
-    const matching=available.filter(row=>row[0]===program);
+    const matching=available.filter(row=>row[0]===program && (!row[3] || row[3]===choice?.subject));
     container.querySelector('[data-open-slots]').hidden=!matching.length;
     select.innerHTML=option('','Запросить своё время',draft.slot)+matching.map(([,id,at])=>option(id,when(at),draft.slot)).join('');
     showPreferred();

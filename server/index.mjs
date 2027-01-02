@@ -7,6 +7,7 @@ import { InputError,openStore } from './store.mjs';
 import { pollTelegram } from './telegram.mjs';
 import { telegramIdentity } from './telegram-auth.mjs';
 import { pagesPublisher } from './pages-catalog.mjs';
+import { campaignMessage } from './campaigns.mjs';
 
 const env = process.env;
 const host = env.HOST || '127.0.0.1';
@@ -20,7 +21,7 @@ const appUrl = configuredApp?.protocol === 'https:' ? configuredApp.href :
   publicOrigin.startsWith('https:') ? new URL('/app.html',publicOrigin).href : '';
 const staffUrl=publicOrigin.startsWith('https:') ? new URL('/crm.html?from=telegram',publicOrigin).href : '';
 const siteOrigin=URL.parse(env.SITE_ORIGIN ?? '')?.origin;
-const publicRoutes=new Set(['/api/public','/api/slots','/api/trial','/api/booking/status']);
+const publicRoutes=new Set(['/api/public','/api/slots','/api/trial','/api/booking/status','/api/student']);
 const accepting = Boolean(privacyUrl);
 const store = openStore(env.DB_PATH || './data/school.sqlite');
 const sessions = new Map();
@@ -87,7 +88,7 @@ async function api(req,res,url) {
   }
   if (req.method === 'GET') {
     if (pathname === '/api/public') return reply(res,200,{...store.catalog(),accepting,privacyUrl,botName});
-    if (pathname === '/api/slots') return reply(res,200,store.availableSlots(searchParams.get('program') ?? ''));
+    if (pathname === '/api/slots') return reply(res,200,store.availableSlots(searchParams.get('program') ?? '',searchParams.get('subject') ?? ''));
   }
   if (isPost && pathname === '/api/trial') {
     if (!accepting) throw new InputError('Школа пока не открыла приём заявок.',503);
@@ -101,6 +102,16 @@ async function api(req,res,url) {
     const receipt=store.receiptForKey(key);
     if (!receipt) throw new InputError('Запись не найдена.',404);
     return reply(res,200,receipt);
+  }
+  if (isPost && pathname==='/api/student') {
+    throttle(req,'student',20);
+    const body=await json(req,true);
+    const chat=telegramIdentity(body.initData,env.TELEGRAM_BOT_TOKEN);
+    if (!chat) throw new InputError('Откройте приложение заново через Telegram.',401);
+    const students=store.learning.students(chat);
+    const student=students.some(item=>item.id===body.id) ? store.learning.student(chat,body.id) :
+      students.length===1 && !body.id ? store.learning.student(chat,students[0].id) : null;
+    return reply(res,200,{students,student});
   }
   if (isPost && ['/api/login','/api/telegram-login'].includes(pathname)) {
     throttle(req,'login',12);
@@ -127,7 +138,9 @@ async function api(req,res,url) {
   const session = sessions.get(sessionKey(req));
   if (!session || session.miniApp!==Boolean(accessKey(req)) || session.expires <= Date.now()) throw new InputError('Войдите в кабинет.',401);
   const {actor} = session;
-  if (req.method === 'GET' && pathname === '/api/office') return reply(res,200,{actor,...store.office(actor),canPublish:actor.role==='admin' && Boolean(publishPages)});
+  if (req.method === 'GET' && pathname === '/api/office') return reply(res,200,{actor,...store.office(actor),canPublish:actor.role==='admin' && Boolean(publishPages),
+    ...(actor.role==='admin'?{campaign:store.campaigns.dashboard(actor),automation:store.learning.preferences(actor),
+      roster:store.learning.roster(actor),report:store.learning.report(Date.now()-7*86400000)}:{})});
   if (!isPost) throw new InputError('Страница не найдена.',404);
   const body = await json(req);
   switch (pathname) {
@@ -142,12 +155,29 @@ async function api(req,res,url) {
     case '/api/program': store.saveProgram(actor,body); break;
     case '/api/plan': store.savePlan(actor,body); break;
     case '/api/promotion': store.savePromotion(actor,body); break;
+    case '/api/pupil/read': return reply(res,200,store.learning.adminStudent(actor,body.id));
+    case '/api/pupil': store.learning.update(actor,body.id,body); break;
+    case '/api/pupil/payment': store.learning.payment(actor,body.id,body); break;
+    case '/api/pupil/attendance': store.learning.attendance(actor,body.id,Number(body.slot),body.result); break;
+    case '/api/automation': store.learning.savePreferences(actor,body); break;
+    case '/api/campaign': store.campaigns.save(actor,body); break;
+    case '/api/campaign/preview': {
+      const {draft}=store.campaigns.dashboard(actor);
+      return reply(res,200,campaignMessage(draft,store.catalog(),botName));
+    }
+    case '/api/campaign/send':
+      if (!botName) throw new InputError('Подключите Telegram для отправки.',503);
+      return reply(res,200,{count:store.campaigns.sendToday(actor,store.catalog(),botName)});
+    case '/api/campaign/daily':
+      if (!botName && body.enabled===true) throw new InputError('Подключите Telegram для отправки.',503);
+      store.campaigns.setDaily(actor,body.enabled===true,store.catalog(),botName);
+      break;
     case '/api/teacher':
       store.saveTeacher(actor,body);
       for (const [key,value] of sessions) if (value.actor.login===body.login) sessions.delete(key);
       break;
     case '/api/slot': store.saveSlot(actor,body); break;
-    case '/api/slot/remove': store.removeSlot(actor,Number(body.id)); break;
+    case '/api/slot/remove': store.removeSlot(actor,Number(body.id),body.cancel===true); break;
     case '/api/lesson': store.updateLesson(actor,body); break;
     case '/api/lead': store.setLead(actor,String(body.id),body); break;
     default: throw new InputError('Страница не найдена.',404);

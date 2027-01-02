@@ -63,7 +63,7 @@ export function openBooking(dialog,catalog,{live,plan,program,subject,grade,hand
 
   async function loadSlots() {
     if (!live) return;
-    try { slots = await request('slots?program='+encodeURIComponent(state.program),undefined,undefined,catalog.backend); }
+    try { slots = await request('slots?'+new URLSearchParams({program:state.program,subject:state.subject}),undefined,undefined,catalog.backend); }
     catch { slots=[];error='Расписание пока недоступно. Можно оставить заявку на подбор.'; }
   }
 

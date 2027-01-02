@@ -30,6 +30,8 @@ export const palettes = { auto:'По сезону',violet:'Кобальтовы�
 const calendar = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Moscow',month:'numeric',day:'numeric',year:'numeric'});
 export const slotDate = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
 export const schoolDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'});
+export const schoolTime = new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+export const offerDate = date => new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'numeric',month:'long'}).format(new Date(date+'T00:00:00Z'));
 
 export function seasonFor(date = new Date(), override = 'auto') {
   const { month, day, year } = Object.fromEntries(calendar.formatToParts(date).map(({ type,value }) => [type,Number(value)]));
@@ -48,7 +50,7 @@ export const statuses = {
   new: 'Новая', contacted: 'Связались', booked: 'Пробный назначен',
   attended: 'Пробный проведён', paid: 'Оплачено', closed: 'Закрыта'
 };
-export const sources = { website:'Сайт', direct:'Telegram', app:'Приложение', january:'Кампания подготовки', december:'Декабрьская база', circle:'Видеокружок' };
+export const sources = { website:'Сайт', direct:'Telegram', app:'Приложение', january:'Кампания подготовки', december:'Декабрьская база', circle:'Видеокружок',offers:'Рассылка акций' };
 export const money = new Intl.NumberFormat('ru-RU');
 const russianPlural=new Intl.PluralRules('ru');
 export const yearUnit=years=>({one:'год',few:'года',many:'лет',other:'лет'})[russianPlural.select(years)];
@@ -59,6 +61,22 @@ export function currentPromotions(promotions = [],date = new Date()) {
 }
 
 export function planPrice(plan,promotions = []) {
-  const discount=Math.max(0,...promotions.filter(item=>item.plan===plan.id).map(item=>item.discount || 0));
-  return Math.round(plan.price*(100-discount)/100);
+  return planOffer(plan,promotions).price;
+}
+
+export function planOffer(plan,promotions = []) {
+  const promo=promotions.filter(item=>item.plan===plan.id && item.discount).reduce((best,item)=>
+    !best || item.discount>best.discount ? item : best,null);
+  return {promo,price:Math.round(plan.price*(100-(promo?.discount ?? 0))/100)};
+}
+
+export function offerSummary(catalog) {
+  const promotions=currentPromotions(catalog.promotions);
+  return catalog.plans.flatMap(plan=>{
+    const {promo,price}=planOffer(plan,promotions);
+    if (!promo) return [];
+    const period=promo.firstMonth ? 'за первый месяц' : 'в месяц';
+    const deadline=promo.end ? ' до '+offerDate(promo.end)+' включительно' : '';
+    return [`${plan.name} · −${promo.discount}% · ${money.format(price)} ₽ ${period}${deadline}`];
+  });
 }

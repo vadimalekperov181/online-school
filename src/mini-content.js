@@ -1,4 +1,4 @@
-import { currentPromotions,features,money,planPrice,yearUnit } from '../shared/catalog.mjs';
+import { currentPromotions,features,money,offerDate,planOffer,yearUnit } from '../shared/catalog.mjs';
 import { asset,esc,icon,paintIcons } from './ui.js';
 
 const exercises=[
@@ -63,16 +63,17 @@ export function miniContent(catalog) {
 
     ${plans.length?`<section class="mini-section mini-plans" id="plans" aria-labelledby="mini-plans-title">
       <header class="mini-section-title"><div><h2 id="mini-plans-title">Тарифы</h2><p>Сравните, сколько поддержки получит ученик. Пробный урок бесплатный при любом формате.</p></div></header>
-      ${promos.length?`<ul class="mini-promotions" aria-label="Действующие акции">${promos.map(promo=>`<li><strong>${esc(promo.title)}</strong><p>${esc(promo.description)}</p></li>`).join('')}</ul>`:''}
+      ${promos.length?`<ul class="mini-promotions" aria-label="Действующие акции">${promos.map(promo=>`<li><strong>${esc(promo.title)}</strong><p>${esc(promo.description)}${promo.end?' До '+offerDate(promo.end)+' включительно.':''}</p></li>`).join('')}</ul>`:''}
       <div class="mini-card-grid">${plans.map((plan,index)=>{
-        const price=planPrice(plan,promos);
-        return `<article class="mini-card mini-plan-card mini-tone-${index%3}"><h3>${esc(plan.name)}</h3><p>${esc(plan.description)}</p><p class="mini-price"><strong>${money.format(price)} ₽</strong> / месяц ${price<plan.price?`<del>${money.format(plan.price)} ₽</del>`:''}</p>
+        const {promo,price}=planOffer(plan,promos);
+        return `<article class="mini-card mini-plan-card mini-tone-${index%3}"><h3>${esc(plan.name)}</h3><p>${esc(plan.description)}</p><p class="mini-price"><strong>${money.format(price)} ₽</strong> ${promo?.firstMonth?'за первый месяц':'/ месяц'} ${price<plan.price?`<del>${money.format(plan.price)} ₽</del>`:''}</p>
+          ${promo?.firstMonth?`<p>Далее ${money.format(plan.price)} ₽ в месяц</p>`:''}
           <ul>${features.filter((_,position)=>plan.features[position]).map(feature=>`<li>${icon('check')}${esc(feature)}</li>`).join('')}</ul></article>`;
       }).join('')}</div>
     </section>`:''}
 
     <section class="mini-section mini-faq" id="questions" aria-labelledby="mini-faq-title"><header class="mini-section-title"><h2 id="mini-faq-title">Частые вопросы</h2></header>
-      <div>${faq.map(([question,answer])=>`<details><summary>${question} ${icon('chevron-down')}</summary><p>${answer}</p></details>`).join('')}</div>
+      <div>${faq.map(([question,answer],index)=>`<details><summary>${question} ${icon('chevron-down')}</summary><p>${answer}${index===0 && brand.lessonMedia?` <a href="${esc(brand.lessonMedia)}" target="_blank" rel="noopener noreferrer">Посмотреть фрагмент урока</a>`:''}</p></details>`).join('')}</div>
     </section>
     <section class="mini-end" aria-labelledby="mini-end-title"><img src="${asset('tiger-mark.webp')}" alt="" width="72" height="72" loading="lazy"><div><h2 id="mini-end-title">С чего начнём?</h2><p>Выберите занятие или задайте Штриху вопрос о подготовке.</p></div><div class="mini-end-actions"><a class="button button-lime" href="#booking">Записаться ${icon('arrow-right')}</a><button class="button outline" data-assistant>Спросить помощника</button></div></section>
     <footer class="mini-footer"><a href="${asset('privacy.html')}">Как используются контакты</a><a href="#school-top">Наверх ↑</a></footer>
